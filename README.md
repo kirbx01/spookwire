@@ -1,12 +1,12 @@
-# Ghostwire
+# spookwire
 
 > **Status: unverified source drop.** This repository was written without access to a Go toolchain, Docker or the network. It has not been compiled, vetted or tested. Read [VALIDATION.md](VALIDATION.md) and run the listed commands before relying on any statement below. Output samples in this README are hand-written illustrations, not captured runs.
 
-Ghostwire is a developer tool that sits between an API client and an upstream HTTP server. It captures traffic, stores it in SQLite, replays it against another version of the API and reports behavioural regressions.
+spookwire is a developer tool that sits between an API client and an upstream HTTP server. It captures traffic, stores it in SQLite, replays it against another version of the API and reports behavioural regressions.
 
 ## Problem
 
-Changing an API implementation (new version, refactor, framework upgrade, database migration) is risky because the existing test suite rarely covers what real clients actually send. Ghostwire records real requests and responses, then answers one question: *if I send the same requests to the new version, what changes?*
+Changing an API implementation (new version, refactor, framework upgrade, database migration) is risky because the existing test suite rarely covers what real clients actually send. spookwire records real requests and responses, then answers one question: *if I send the same requests to the new version, what changes?*
 
 Differences are classified so that noise does not drown signal: key order and whitespace are *formatting* differences, a missing or changed field is a *semantic* difference, and fields that legitimately vary (timestamps, request IDs) can be ignored by path.
 
@@ -27,7 +27,7 @@ Differences are classified so that noise does not drown signal: key order and wh
 
 ```mermaid
 flowchart TD
-    A[API Client] --> B[Ghostwire Proxy]
+    A[API Client] --> B[spookwire Proxy]
     B --> C[Production API]
     B --> D[Traffic Capture]
     D --> E[Redaction and Sampling]
@@ -44,7 +44,7 @@ How each box maps to code:
 
 | Diagram node | Implementation |
 |---|---|
-| Ghostwire Proxy | `internal/proxy` (`Handler`, `Serve`) |
+| spookwire Proxy | `internal/proxy` (`Handler`, `Serve`) |
 | Production API | the `--upstream` server |
 | Traffic Capture | `proxy.Handler` records request/response into a `capture.Event` and calls `capture.Pipeline.Submit` |
 | Redaction and Sampling | sampling in `Pipeline.Submit`; redaction (`internal/redaction`) in the worker before persistence |
@@ -60,7 +60,7 @@ The "production response" used as comparison baseline is the one captured (and r
 Package layout:
 
 ```
-cmd/ghostwire        CLI entry point and commands
+cmd/spookwire        CLI entry point and commands
 internal/config      defaults, environment loading, flag binding, validation
 internal/proxy       reverse proxy, admin handler, graceful Serve
 internal/capture     bounded pipeline, sampling, overflow policy, stats
@@ -79,9 +79,9 @@ scripts/demo.sh      reproducible local demo
 Requires Go 1.22 or newer and a C-free build (the SQLite driver is the pure-Go `modernc.org/sqlite`).
 
 ```bash
-git clone <repository> ghostwire && cd ghostwire
+git clone <repository> spookwire && cd spookwire
 go mod tidy
-go build -o bin/ghostwire ./cmd/ghostwire
+go build -o bin/spookwire ./cmd/spookwire
 ```
 
 `go.sum` is not included in this drop; `go mod tidy` generates it. Commit the generated `go.sum` afterwards (the Dockerfile requires it).
@@ -100,41 +100,41 @@ Manual equivalent:
 
 ```bash
 go run ./examples/servers &
-ghostwire serve --upstream http://127.0.0.1:9001 --db demo.db &
+spookwire serve --upstream http://127.0.0.1:9001 --db demo.db &
 curl -H 'Authorization: Bearer secret' http://127.0.0.1:8080/users/1
-ghostwire capture list --db demo.db
-ghostwire replay --db demo.db --target http://127.0.0.1:9002 --ignore-path generated_at
+spookwire capture list --db demo.db
+spookwire replay --db demo.db --target http://127.0.0.1:9002 --ignore-path generated_at
 ```
 
 ## CLI usage
 
 ```
-ghostwire serve                    run the capturing reverse proxy
-ghostwire capture list             list captured requests
-ghostwire capture show <id>        show one captured request and response
-ghostwire replay                   replay captures against a target and compare
-ghostwire report <id|list>         show a stored regression report
-ghostwire version
+spookwire serve                    run the capturing reverse proxy
+spookwire capture list             list captured requests
+spookwire capture show <id>        show one captured request and response
+spookwire replay                   replay captures against a target and compare
+spookwire report <id|list>         show a stored regression report
+spookwire version
 ```
 
 Examples:
 
 ```bash
-ghostwire serve --upstream http://localhost:9001 --listen :8080 --db traffic.db
+spookwire serve --upstream http://localhost:9001 --listen :8080 --db traffic.db
 
-ghostwire serve --upstream http://localhost:9001 --shadow http://localhost:9002 \
+spookwire serve --upstream http://localhost:9001 --shadow http://localhost:9002 \
   --shadow-header "Authorization: Bearer $SHADOW_TOKEN" --sample-rate 0.2
 
-ghostwire capture list --method GET --path '/users/*' --status 200 --since 1h --limit 20
-ghostwire capture show 42 --json
+spookwire capture list --method GET --path '/users/*' --status 200 --since 1h --limit 20
+spookwire capture show 42 --json
 
-ghostwire replay --target http://localhost:9002 --path '/users/*' \
+spookwire replay --target http://localhost:9002 --path '/users/*' \
   --concurrency 8 --rate 50 --ignore-path 'meta.updated_at,items[].id' \
   --header "Authorization: Bearer $STAGING_TOKEN" \
   --out report.json --fail-on-regression
 
-ghostwire report list
-ghostwire report 3 --json
+spookwire report list
+spookwire report 3 --json
 ```
 
 `replay --fail-on-regression` exits with status 1 when any request failed, any status or response differs semantically, or any latency regression was flagged, which makes it usable as a CI gate.
@@ -151,30 +151,30 @@ Every setting can be given as a flag or as an environment variable; flags win.
 
 | Flag | Environment variable | Default | Meaning |
 |---|---|---|---|
-| `--listen` | `GHOSTWIRE_LISTEN` | `127.0.0.1:8080` | proxy listen address |
-| `--admin` | `GHOSTWIRE_ADMIN` | `127.0.0.1:9090` | admin listener (`/healthz`, `/metrics`) |
-| `--upstream` | `GHOSTWIRE_UPSTREAM` | required | upstream base URL |
-| `--shadow` | `GHOSTWIRE_SHADOW` | empty | shadow base URL; enables live comparison |
-| `--shadow-header` | `GHOSTWIRE_SHADOW_HEADERS` | empty | headers for the shadow, `Name: value`; env uses `;` as separator |
-| `--shadow-allow-unsafe` | `GHOSTWIRE_SHADOW_ALLOW_UNSAFE` | `false` | also send mutating methods to the shadow |
-| `--db` | `GHOSTWIRE_DB` | `ghostwire.db` | SQLite file |
-| `--workers` | `GHOSTWIRE_WORKERS` | `4` | capture/shadow workers |
-| `--queue-size` | `GHOSTWIRE_QUEUE_SIZE` | `1024` | queue capacity; overflow drops new events |
-| `--sample-rate` | `GHOSTWIRE_SAMPLE_RATE` | `1` | fraction of requests captured |
-| `--max-request-bytes` | `GHOSTWIRE_MAX_REQUEST_BYTES` | `10485760` | larger request bodies get 413 |
-| `--max-capture-bytes` | `GHOSTWIRE_MAX_CAPTURE_BYTES` | `1048576` | bytes stored per body; excess is truncated |
-| `--read-timeout` | `GHOSTWIRE_READ_TIMEOUT` | `30s` | client read timeout |
-| `--write-timeout` | `GHOSTWIRE_WRITE_TIMEOUT` | `60s` | client write timeout |
-| `--upstream-timeout` | `GHOSTWIRE_UPSTREAM_TIMEOUT` | `30s` | total budget per proxied request (504 when exceeded) |
-| `--shadow-timeout` | `GHOSTWIRE_SHADOW_TIMEOUT` | `10s` | timeout per shadow request |
-| `--shutdown-timeout` | `GHOSTWIRE_SHUTDOWN_TIMEOUT` | `15s` | graceful shutdown and queue drain budget |
-| `--redact-header` | `GHOSTWIRE_REDACT_HEADERS` | Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-Api-Key, X-Auth-Token | headers masked |
-| `--redact-field` | `GHOSTWIRE_REDACT_FIELDS` | password, passwd, secret, token, access_token, refresh_token, id_token, api_key, apikey, client_secret, authorization | JSON/form fields masked |
-| `--redact-query` | `GHOSTWIRE_REDACT_QUERY` | token, access_token, api_key, apikey, key, signature, password | query parameters masked |
-| `--ignore-path` | `GHOSTWIRE_IGNORE_PATHS` | empty | JSON paths ignored in comparison |
-| `--compare-header` | `GHOSTWIRE_COMPARE_HEADERS` | `Content-Type` | response headers compared |
-| `--latency-ratio` | `GHOSTWIRE_LATENCY_RATIO` | `2` | candidate/baseline ratio that flags a regression; `0` disables |
-| `--latency-floor` | `GHOSTWIRE_LATENCY_FLOOR` | `50ms` | minimum absolute slowdown to flag |
+| `--listen` | `spookwire_LISTEN` | `127.0.0.1:8080` | proxy listen address |
+| `--admin` | `spookwire_ADMIN` | `127.0.0.1:9090` | admin listener (`/healthz`, `/metrics`) |
+| `--upstream` | `spookwire_UPSTREAM` | required | upstream base URL |
+| `--shadow` | `spookwire_SHADOW` | empty | shadow base URL; enables live comparison |
+| `--shadow-header` | `spookwire_SHADOW_HEADERS` | empty | headers for the shadow, `Name: value`; env uses `;` as separator |
+| `--shadow-allow-unsafe` | `spookwire_SHADOW_ALLOW_UNSAFE` | `false` | also send mutating methods to the shadow |
+| `--db` | `spookwire_DB` | `spookwire.db` | SQLite file |
+| `--workers` | `spookwire_WORKERS` | `4` | capture/shadow workers |
+| `--queue-size` | `spookwire_QUEUE_SIZE` | `1024` | queue capacity; overflow drops new events |
+| `--sample-rate` | `spookwire_SAMPLE_RATE` | `1` | fraction of requests captured |
+| `--max-request-bytes` | `spookwire_MAX_REQUEST_BYTES` | `10485760` | larger request bodies get 413 |
+| `--max-capture-bytes` | `spookwire_MAX_CAPTURE_BYTES` | `1048576` | bytes stored per body; excess is truncated |
+| `--read-timeout` | `spookwire_READ_TIMEOUT` | `30s` | client read timeout |
+| `--write-timeout` | `spookwire_WRITE_TIMEOUT` | `60s` | client write timeout |
+| `--upstream-timeout` | `spookwire_UPSTREAM_TIMEOUT` | `30s` | total budget per proxied request (504 when exceeded) |
+| `--shadow-timeout` | `spookwire_SHADOW_TIMEOUT` | `10s` | timeout per shadow request |
+| `--shutdown-timeout` | `spookwire_SHUTDOWN_TIMEOUT` | `15s` | graceful shutdown and queue drain budget |
+| `--redact-header` | `spookwire_REDACT_HEADERS` | Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-Api-Key, X-Auth-Token | headers masked |
+| `--redact-field` | `spookwire_REDACT_FIELDS` | password, passwd, secret, token, access_token, refresh_token, id_token, api_key, apikey, client_secret, authorization | JSON/form fields masked |
+| `--redact-query` | `spookwire_REDACT_QUERY` | token, access_token, api_key, apikey, key, signature, password | query parameters masked |
+| `--ignore-path` | `spookwire_IGNORE_PATHS` | empty | JSON paths ignored in comparison |
+| `--compare-header` | `spookwire_COMPARE_HEADERS` | `Content-Type` | response headers compared |
+| `--latency-ratio` | `spookwire_LATENCY_RATIO` | `2` | candidate/baseline ratio that flags a regression; `0` disables |
+| `--latency-floor` | `spookwire_LATENCY_FLOOR` | `50ms` | minimum absolute slowdown to flag |
 
 Replay-only flags: `--target`, `--method`, `--path`, `--status`, `--since`, `--limit`, `--concurrency`, `--rate`, `--timeout`, `--max-response-bytes`, `--allow-unsafe`, `--header`, `--out`, `--json`, `--fail-on-regression`, `--quiet`.
 
@@ -190,8 +190,8 @@ Replacing a list setting on the command line replaces the default list; it does 
 The following is a hand-written example of what a session looks like. It is not output from a real run.
 
 ```
-$ ghostwire serve --upstream http://127.0.0.1:9001 --db demo.db
-ghostwire dev
+$ spookwire serve --upstream http://127.0.0.1:9001 --db demo.db
+spookwire dev
   proxy    http://127.0.0.1:8080 -> http://127.0.0.1:9001
   admin    http://127.0.0.1:9090 (/healthz, /metrics)
   storage  demo.db
@@ -199,7 +199,7 @@ ghostwire dev
 ^C
 stopped: 9 requests seen, 9 stored, 0 dropped, 0 sampled out, 0 store errors
 
-$ ghostwire capture list --db demo.db --limit 3
+$ spookwire capture list --db demo.db --limit 3
 ID  TIME                 METHOD  STATUS  LATENCY  PATH
 9   2026-11-29 10:00:03  POST    201     1.2ms    /orders
 8   2026-11-29 10:00:03  GET     200     1.1ms    /legacy
@@ -258,11 +258,11 @@ Coverage by area: HTTP forwarding, concurrent traffic, timeouts, body limits, tr
 
 ```bash
 go mod tidy
-export GHOSTWIRE_UPSTREAM=http://host.docker.internal:9001
+export spookwire_UPSTREAM=http://host.docker.internal:9001
 docker compose up --build
 ```
 
-The image is a multi-stage build that produces a static binary and runs as a non-root `ghostwire` user. SQLite data lives on the `ghostwire-data` named volume mounted at `/data`. The container health check calls `/healthz` on the admin port. The admin port is published on `127.0.0.1` only by default in `docker-compose.yml`.
+The image is a multi-stage build that produces a static binary and runs as a non-root `spookwire` user. SQLite data lives on the `spookwire-data` named volume mounted at `/data`. The container health check calls `/healthz` on the admin port. The admin port is published on `127.0.0.1` only by default in `docker-compose.yml`.
 
 ## Design decisions and trade-offs
 
@@ -283,6 +283,6 @@ The image is a multi-stage build that produces a static binary and runs as a non
 - Only JSON bodies get structural comparison; other bodies compare byte for byte.
 - No WebSocket or streaming-body capture; large bodies are truncated and truncated bodies are not compared.
 - Request replay ordering and session state (login flows, dependent requests) are not modelled.
-- Shadow mode samples are processed per event with no batching; `ghostwire report` for a shadow run is only finalised on clean shutdown.
+- Shadow mode samples are processed per event with no batching; `spookwire report` for a shadow run is only finalised on clean shutdown.
 - Ideas: Prometheus exposition format, body retention policies, per-endpoint ignore rules, HAR import/export, TLS upstream client certificates.
 # spookwire
