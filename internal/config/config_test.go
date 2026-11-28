@@ -1,0 +1,129 @@
+package config_test
+
+import (
+	"flag"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"ghostwire/internal/config"
+)
+
+func env(values map[string]string) func(string) string {
+	return func(k string) string { return values[k] }
+}
+
+func TestLoadOverridesDefaultsFromEnvironment(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{
+		"GHOSTWIRE_UPSTREAM":       "http://localhost:9001",
+		"GHOSTWIRE_WORKERS":        "8",
+		"GHOSTWIRE_SAMPLE_RATE":    "0.25",
+		"GHOSTWIRE_UPSTREAM_TIMEOUT": "5s",
+		"GHOSTWIRE_REDACT_HEADERS": "Authorization, X-Token",
+		"GHOSTWIRE_SHADOW_HEADERS": "Authorization: Bearer x;X-Env: shadow",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Upstream != "http://localhost:9001" || cfg.Workers != 8 || cfg.SampleRate != 0.25 || cfg.UpstreamTimeout != 5*time.Second {
+		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if len(cfg.Redact.Headers) != 2 || cfg.Redact.Headers[1] != "X-Token" {
+		t.Fatalf("redact headers = %v", cfg.Redact.Headers)
+	}
+	if len(cfg.ShadowHeaders) != 2 {
+		t.Fatalf("shadow headers = %v", cfg.ShadowHeaders)
+	}
+	if cfg.QueueSize != config.Default().QueueSize {
+		t.Fatal("unset values must keep defaults")
+	}
+}
+
+func TestLoadReportsEveryInvalidValue(t *testing.T) {
+	_, err := config.Load(env(map[string]string{
+		"GHOSTWIRE_WORKERS":         "many",
+		"GHOSTWIRE_UPSTREAM_TIMEOUT": "soon",
+	}))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, name := range []string{"GHOSTWIRE_WORKERS", "GHOSTWIRE_UPSTREAM_TIMEOUT"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Fatalf("error does not mention %s: %v", name, err)
+		}
+	}
+}
+
+func TestValidateServe(t *testing.T) {
+	cfg := config.Default()
+	if err := cfg.ValidateServe(); err == nil || !strings.Contains(err.Error(), "upstream is required") {
+		t.Fatalf("expected missing upstream error, got %v", err)
+	}
+	cfg.Upstream = "http://localhost:9001"
+	if err := cfg.ValidateServe(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	bad := cfg
+	bad.Workers = 0
+	bad.SampleRate = 2
+	bad.Shadow = "ftp://example.com"
+	err := bad.ValidateServe()
+	if err == nil {
+		t.Fatal("expected validation errors")
+	}
+	for _, want := range []string{"workers", "sample rate", "shadow"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error does not mention %q: %v", want, err)
+		}
+	}
+}
+
+func TestParseBaseURL(t *testing.T) {
+	u, err := config.ParseBaseURL("http://localhost:9001/api/")
+	if err != nil || u.Path != "/api" {
+		t.Fatalf("got %v, %v", u, err)
+	}
+	for _, bad := range []string{"", "localhost:9001", "ftp://x", "http://", "http://x?a=1", "http://x#f"} {
+		if _, err := config.ParseBaseURL(bad); err == nil {
+			t.Fatalf("expected error for %q", bad)
+		}
+	}
+}
+
+func TestParseHeaderLines(t *testing.T) {
+	h, err := config.ParseHeaderLines([]string{"authorization: Bearer x", "X-A:  1 "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Get("Authorization") != "Bearer x" || h.Get("X-A") != "1" {
+		t.Fatalf("unexpected headers: %v", h)
+	}
+	if _, err := config.ParseHeaderLines([]string{"no-colon"}); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestBindServeFlagsOverrideEnvironmentDefaults(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"GHOSTWIRE_WORKERS": "2", "GHOSTWIRE_REDACT_HEADERS": "A,B"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	config.BindServe(fs, &cfg)
+	args := []string{"--workers", "16", "--redact-header", "C", "--redact-header", "D", "--shadow-header", "X: a, b", "--sample-rate", "0.5"}
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Workers != 16 || cfg.SampleRate != 0.5 {
+		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if got := strings.Join(cfg.Redact.Headers, ","); got != "C,D" {
+		t.Fatalf("redact headers = %q, want C,D", got)
+	}
+	if len(cfg.ShadowHeaders) != 1 || cfg.ShadowHeaders[0] != "X: a, b" {
+		t.Fatalf("shadow headers = %v", cfg.ShadowHeaders)
+	}
+}

@@ -1,0 +1,11 @@
+/bin/
+/dist/
+*.db
+*.db-wal
+*.db-shm
+*.test
+*.out
+ghostwire.zip
+.idea/
+.vscode/
+demo-report.json

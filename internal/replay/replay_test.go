@@ -1,0 +1,394 @@
+package replay_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"ghostwire/internal/compare"
+	"ghostwire/internal/redaction"
+	"ghostwire/internal/replay"
+	"ghostwire/internal/report"
+	"ghostwire/internal/storage"
+)
+
+func jsonServer(status int, body string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	}))
+}
+
+func baseline(id int64, method, path string, status int, body string) storage.Capture {
+	return storage.Capture{
+		ID:              id,
+		Method:          method,
+		Path:            path,
+		Status:          status,
+		RequestHeaders:  http.Header{"Accept": {"application/json"}},
+		ResponseHeaders: http.Header{"Content-Type": {"application/json"}},
+		ResponseBody:    []byte(body),
+		Latency:         time.Millisecond,
+	}
+}
+
+func newReplayer(t *testing.T, target string, mod func(*replay.Options)) *replay.Replayer {
+	t.Helper()
+	opts := replay.Options{
+		Target:      target,
+		Concurrency: 2,
+		Timeout:     5 * time.Second,
+		Compare:     compare.Options{CompareHeaders: []string{"Content-Type"}},
+	}
+	if mod != nil {
+		mod(&opts)
+	}
+	r, err := replay.New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	return r
+}
+
+func TestReplayClassifiesDifferences(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    int
+		body      string
+		ignore    []string
+		wantNone  bool
+		wantFmt   bool
+		wantDiff  bool
+		wantState bool
+	}{
+		{name: "identical", status: 200, body: `{"id":1,"name":"ada"}`, wantNone: true},
+		{name: "formatting only", status: 200, body: "{ \"name\": \"ada\",\n \"id\": 1 }", wantFmt: true},
+		{name: "semantic change", status: 200, body: `{"id":1,"name":"grace"}`, wantDiff: true},
+		{name: "status mismatch", status: 500, body: `{"id":1,"name":"ada"}`, wantState: true},
+		{name: "ignored field", status: 200, body: `{"id":1,"name":"grace"}`, ignore: []string{"name"}, wantNone: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := jsonServer(tc.status, tc.body)
+			defer srv.Close()
+			r := newReplayer(t, srv.URL, func(o *replay.Options) { o.Compare.IgnorePaths = tc.ignore })
+
+			res := r.Do(context.Background(), baseline(1, "GET", "/users/1", 200, `{"id":1,"name":"ada"}`))
+
+			if res.Error != "" {
+				t.Fatalf("unexpected error: %s", res.Error)
+			}
+			if res.CandidateStatus != tc.status || res.BaselineStatus != 200 {
+				t.Fatalf("statuses = %d/%d", res.BaselineStatus, res.CandidateStatus)
+			}
+			if tc.wantNone && !res.Diff.Empty() {
+				t.Fatalf("expected no differences: %+v", res.Diff.Differences)
+			}
+			if tc.wantFmt && !res.Diff.FormattingOnly() {
+				t.Fatalf("expected formatting-only: %+v", res.Diff.Differences)
+			}
+			if tc.wantDiff && !res.Diff.ResponseDiff() {
+				t.Fatalf("expected response diff: %+v", res.Diff.Differences)
+			}
+			if tc.wantState && !res.Diff.StatusMismatch() {
+				t.Fatalf("expected status mismatch: %+v", res.Diff.Differences)
+			}
+		})
+	}
+}
+
+func TestReplayRedactsLiveResponseBeforeComparing(t *testing.T) {
+	srv := jsonServer(200, `{"token":"live-secret","name":"ada"}`)
+	defer srv.Close()
+	r := newReplayer(t, srv.URL, func(o *replay.Options) { o.Redactor = redaction.Default() })
+	res := r.Do(context.Background(), baseline(1, "GET", "/me", 200, `{"name":"ada","token":"[REDACTED]"}`))
+	if !res.Diff.Empty() {
+		t.Fatalf("redacted fields must compare equal: %+v", res.Diff.Differences)
+	}
+}
+
+func TestReplaySkipsMutatingMethodsUnlessEnabled(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	captures := []storage.Capture{
+		baseline(1, "GET", "/a", 201, ""),
+		baseline(2, "POST", "/a", 201, ""),
+		baseline(3, "DELETE", "/a", 201, ""),
+	}
+
+	out := newReplayer(t, srv.URL, nil).Run(context.Background(), captures, nil)
+	if len(out.Results) != 1 || out.Skipped != 2 || hits.Load() != 1 {
+		t.Fatalf("safe defaults violated: results=%d skipped=%d hits=%d", len(out.Results), out.Skipped, hits.Load())
+	}
+
+	hits.Store(0)
+	out = newReplayer(t, srv.URL, func(o *replay.Options) { o.AllowUnsafe = true }).Run(context.Background(), captures, nil)
+	if len(out.Results) != 3 || out.Skipped != 0 || hits.Load() != 3 {
+		t.Fatalf("opt-in failed: results=%d skipped=%d hits=%d", len(out.Results), out.Skipped, hits.Load())
+	}
+}
+
+func TestReplaySkipsTruncatedRequestBodies(t *testing.T) {
+	srv := jsonServer(200, `{}`)
+	defer srv.Close()
+	c := baseline(1, "GET", "/a", 200, `{}`)
+	c.RequestTruncated = true
+	out := newReplayer(t, srv.URL, nil).Run(context.Background(), []storage.Capture{c}, nil)
+	if len(out.Results) != 0 || out.Skipped != 1 {
+		t.Fatalf("unexpected outcome: %+v", out)
+	}
+}
+
+func TestReplayNeverForwardsCapturedCredentials(t *testing.T) {
+	var mu sync.Mutex
+	var seen http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = r.Header.Clone()
+		mu.Unlock()
+	}))
+	defer srv.Close()
+
+	c := baseline(7, "GET", "/a", 200, "")
+	c.RequestHeaders = http.Header{
+		"Authorization":  {"Bearer real-token"},
+		"Cookie":         {"sid=real"},
+		"X-Api-Key":      {"real-key"},
+		"X-Masked":       {redaction.Mask},
+		"X-Custom":       {"keep"},
+		"X-Forwarded-For": {"1.2.3.4"},
+	}
+
+	newReplayer(t, srv.URL, nil).Do(context.Background(), c)
+	mu.Lock()
+	got := seen
+	mu.Unlock()
+	for _, h := range []string{"Authorization", "Cookie", "X-Api-Key", "X-Masked", "X-Forwarded-For"} {
+		if got.Get(h) != "" {
+			t.Fatalf("header %s was forwarded: %v", h, got)
+		}
+	}
+	if got.Get("X-Custom") != "keep" || got.Get(replay.ReplayHeader) != "7" {
+		t.Fatalf("expected headers missing: %v", got)
+	}
+
+	explicit := http.Header{"Authorization": {"Bearer target-token"}}
+	newReplayer(t, srv.URL, func(o *replay.Options) { o.Headers = explicit }).Do(context.Background(), c)
+	mu.Lock()
+	got = seen
+	mu.Unlock()
+	if got.Get("Authorization") != "Bearer target-token" {
+		t.Fatalf("explicit header not sent: %v", got)
+	}
+	if got.Get("Cookie") != "" {
+		t.Fatal("cookie leaked alongside explicit header")
+	}
+}
+
+func TestReplayRespectsConcurrencyLimit(t *testing.T) {
+	var inflight, peak atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := inflight.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		inflight.Add(-1)
+	}))
+	defer srv.Close()
+	var captures []storage.Capture
+	for i := 1; i <= 24; i++ {
+		captures = append(captures, baseline(int64(i), "GET", fmt.Sprintf("/n/%d", i), 200, ""))
+	}
+	var progressCalls atomic.Int32
+	out := newReplayer(t, srv.URL, func(o *replay.Options) { o.Concurrency = 3 }).Run(context.Background(), captures, func(done, total int) {
+		progressCalls.Add(1)
+	})
+	if len(out.Results) != 24 || out.Interrupted {
+		t.Fatalf("unexpected outcome: results=%d interrupted=%v", len(out.Results), out.Interrupted)
+	}
+	if peak.Load() > 3 || peak.Load() < 2 {
+		t.Fatalf("peak concurrency = %d, want between 2 and 3", peak.Load())
+	}
+	if progressCalls.Load() != 24 {
+		t.Fatalf("progress calls = %d", progressCalls.Load())
+	}
+}
+
+func TestReplayRateLimit(t *testing.T) {
+	srv := jsonServer(200, `{}`)
+	defer srv.Close()
+	var captures []storage.Capture
+	for i := 1; i <= 6; i++ {
+		captures = append(captures, baseline(int64(i), "GET", "/r", 200, `{}`))
+	}
+	start := time.Now()
+	out := newReplayer(t, srv.URL, func(o *replay.Options) { o.Rate = 20; o.Concurrency = 6 }).Run(context.Background(), captures, nil)
+	elapsed := time.Since(start)
+	if len(out.Results) != 6 {
+		t.Fatalf("results = %d", len(out.Results))
+	}
+	if elapsed < 200*time.Millisecond {
+		t.Fatalf("6 requests at 20/s finished in %s, rate limit not applied", elapsed)
+	}
+}
+
+func TestReplayCancellationStopsEarly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(40 * time.Millisecond)
+	}))
+	defer srv.Close()
+	var captures []storage.Capture
+	for i := 1; i <= 100; i++ {
+		captures = append(captures, baseline(int64(i), "GET", "/c", 200, ""))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	out := newReplayer(t, srv.URL, func(o *replay.Options) { o.Concurrency = 1 }).Run(ctx, captures, nil)
+
+	if !out.Interrupted {
+		t.Fatal("expected interrupted outcome")
+	}
+	if len(out.Results) == 0 || len(out.Results) >= 100 {
+		t.Fatalf("results = %d, want partial", len(out.Results))
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("cancellation took %s", time.Since(start))
+	}
+	for _, res := range out.Results {
+		if res.Error != "" {
+			t.Fatalf("cancelled requests must not be reported as failures: %+v", res)
+		}
+	}
+}
+
+func TestReplayTimeoutIsReportedAsFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(2 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	r := newReplayer(t, srv.URL, func(o *replay.Options) { o.Timeout = 100 * time.Millisecond })
+	start := time.Now()
+	res := r.Do(context.Background(), baseline(1, "GET", "/slow", 200, ""))
+	if res.Error == "" {
+		t.Fatal("expected a timeout error")
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("timeout took %s", time.Since(start))
+	}
+}
+
+func TestReplayUnreachableTargetIsFailure(t *testing.T) {
+	srv := jsonServer(200, `{}`)
+	target := srv.URL
+	srv.Close()
+	res := newReplayer(t, target, nil).Do(context.Background(), baseline(1, "GET", "/x", 200, `{}`))
+	if res.Error == "" {
+		t.Fatal("expected a connection error")
+	}
+}
+
+func TestReplayDoesNotFollowRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer srv.Close()
+	res := newReplayer(t, srv.URL, nil).Do(context.Background(), baseline(1, "GET", "/x", 302, ""))
+	if res.CandidateStatus != http.StatusFound || res.Diff.StatusMismatch() {
+		t.Fatalf("redirect should be compared as-is: %+v", res)
+	}
+}
+
+func TestReplayPreservesQueryAndBody(t *testing.T) {
+	var mu sync.Mutex
+	var gotURI, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf := new(strings.Builder)
+		b := make([]byte, 64)
+		for {
+			n, err := r.Body.Read(b)
+			buf.Write(b[:n])
+			if err != nil {
+				break
+			}
+		}
+		mu.Lock()
+		gotURI, gotBody = r.RequestURI, buf.String()
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	c := baseline(1, "POST", "/items/a%2Fb", 200, "")
+	c.Query = "x=1&y=2"
+	c.RequestBody = []byte(`{"k":"v"}`)
+	newReplayer(t, srv.URL, func(o *replay.Options) { o.AllowUnsafe = true }).Do(context.Background(), c)
+	mu.Lock()
+	defer mu.Unlock()
+	if gotURI != "/items/a%2Fb?x=1&y=2" || gotBody != `{"k":"v"}` {
+		t.Fatalf("uri=%q body=%q", gotURI, gotBody)
+	}
+}
+
+func TestShadowObservePersistsAndAggregates(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "gw.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	runID, err := store.CreateRun(ctx, "shadow", "http://shadow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := jsonServer(200, `{"id":1,"name":"grace"}`)
+	defer srv.Close()
+	agg := report.NewAggregator()
+	shadow := replay.NewShadow(newReplayer(t, srv.URL, nil), store, runID, agg)
+
+	if err := shadow.Observe(ctx, baseline(1, "GET", "/users/1", 200, `{"id":1,"name":"ada"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := shadow.Observe(ctx, baseline(2, "POST", "/users", 201, `{}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := store.ListResults(ctx, runID)
+	if err != nil || len(results) != 1 || !results[0].Diff.ResponseDiff() {
+		t.Fatalf("results = %+v, %v", results, err)
+	}
+	rep := agg.Report(report.Meta{RunID: runID, Kind: "shadow"})
+	if rep.Summary.Total != 1 || rep.Summary.ResponseDiffs != 1 || rep.Summary.Skipped != 1 {
+		t.Fatalf("unexpected summary: %+v", rep.Summary)
+	}
+}
+
+func TestNewRejectsInvalidTarget(t *testing.T) {
+	for _, target := range []string{"", "localhost", "ftp://x"} {
+		if _, err := replay.New(replay.Options{Target: target}); err == nil {
+			t.Fatalf("expected error for %q", target)
+		}
+	}
+	if _, err := replay.New(replay.Options{Target: "http://x", Rate: -1}); err == nil {
+		t.Fatal("expected error for negative rate")
+	}
+}

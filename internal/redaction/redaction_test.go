@@ -1,0 +1,105 @@
+package redaction_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"ghostwire/internal/redaction"
+)
+
+func TestHeadersAreMaskedCaseInsensitively(t *testing.T) {
+	r := redaction.New([]string{"authorization", "X-Secret"}, nil, nil)
+	in := http.Header{}
+	in.Add("Authorization", "Bearer abc")
+	in.Add("X-Secret", "s1")
+	in.Add("X-Secret", "s2")
+	in.Add("Accept", "application/json")
+
+	out := r.Headers(in)
+
+	if got := out.Get("Authorization"); got != redaction.Mask {
+		t.Fatalf("Authorization = %q, want mask", got)
+	}
+	if got := out.Values("X-Secret"); len(got) != 2 || got[0] != redaction.Mask || got[1] != redaction.Mask {
+		t.Fatalf("X-Secret = %v, want two masked values", got)
+	}
+	if got := out.Get("Accept"); got != "application/json" {
+		t.Fatalf("Accept = %q, want unchanged", got)
+	}
+	if in.Get("Authorization") != "Bearer abc" {
+		t.Fatal("input header was mutated")
+	}
+}
+
+func TestJSONBodyRedactsNestedFields(t *testing.T) {
+	r := redaction.New(nil, []string{"password", "token"}, nil)
+	body := []byte(`{"user":"ada","password":"hunter2","nested":{"Token":"t-1","items":[{"token":"t-2","id":7}]},"n":1.50}`)
+
+	out := string(r.Body("application/json", body))
+
+	for _, secret := range []string{"hunter2", "t-1", "t-2"} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("output still contains %q: %s", secret, out)
+		}
+	}
+	for _, keep := range []string{`"user":"ada"`, `"id":7`, `1.50`} {
+		if !strings.Contains(out, keep) {
+			t.Fatalf("output lost %q: %s", keep, out)
+		}
+	}
+	if strings.Count(out, redaction.Mask) != 3 {
+		t.Fatalf("expected three masked values: %s", out)
+	}
+}
+
+func TestUnparseableJSONIsFullyMasked(t *testing.T) {
+	r := redaction.New(nil, []string{"password"}, nil)
+	out := string(r.Body("application/json", []byte(`{"password":"hunter2"`)))
+	if out != redaction.Mask {
+		t.Fatalf("got %q, want full mask", out)
+	}
+}
+
+func TestNonJSONBodyIsUnchanged(t *testing.T) {
+	r := redaction.New(nil, []string{"password"}, nil)
+	body := []byte("plain text with password=abc")
+	if out := r.Body("text/plain", body); string(out) != string(body) {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestFormBodyRedaction(t *testing.T) {
+	r := redaction.New(nil, []string{"password"}, nil)
+	out := string(r.Body("application/x-www-form-urlencoded", []byte("user=ada&password=hunter2")))
+	if strings.Contains(out, "hunter2") || !strings.Contains(out, "user=ada") {
+		t.Fatalf("unexpected form output %q", out)
+	}
+}
+
+func TestQueryRedaction(t *testing.T) {
+	r := redaction.New(nil, nil, []string{"token"})
+	out := r.Query("page=2&token=abc")
+	if strings.Contains(out, "abc") || !strings.Contains(out, "page=2") {
+		t.Fatalf("unexpected query %q", out)
+	}
+	if got := r.Query("page=2"); got != "page=2" {
+		t.Fatalf("untouched query changed to %q", got)
+	}
+}
+
+func TestEmptyConfigurationKeepsBodies(t *testing.T) {
+	r := redaction.New(nil, nil, nil)
+	body := []byte(`{"password":"x"}`)
+	if out := r.Body("application/json", body); string(out) != string(body) {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestBodyWithoutSensitiveFieldsIsReturnedByteForByte(t *testing.T) {
+	r := redaction.New(nil, []string{"password"}, nil)
+	body := []byte("{ \"b\": 1,\n  \"a\": [1.0, 2] }")
+	if out := r.Body("application/json", body); string(out) != string(body) {
+		t.Fatalf("body was rewritten: %q", out)
+	}
+}

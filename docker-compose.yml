@@ -1,0 +1,26 @@
+services:
+  ghostwire:
+    build:
+      context: .
+      args:
+        VERSION: ${GHOSTWIRE_VERSION:-dev}
+    image: ghostwire:${GHOSTWIRE_VERSION:-dev}
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:9090:9090"
+    environment:
+      GHOSTWIRE_UPSTREAM: ${GHOSTWIRE_UPSTREAM:-http://host.docker.internal:9001}
+      GHOSTWIRE_SHADOW: ${GHOSTWIRE_SHADOW:-}
+      GHOSTWIRE_SHADOW_HEADERS: ${GHOSTWIRE_SHADOW_HEADERS:-}
+      GHOSTWIRE_WORKERS: ${GHOSTWIRE_WORKERS:-4}
+      GHOSTWIRE_QUEUE_SIZE: ${GHOSTWIRE_QUEUE_SIZE:-1024}
+      GHOSTWIRE_SAMPLE_RATE: ${GHOSTWIRE_SAMPLE_RATE:-1}
+      GHOSTWIRE_IGNORE_PATHS: ${GHOSTWIRE_IGNORE_PATHS:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ghostwire-data:/data
+
+volumes:
+  ghostwire-data:

@@ -1,0 +1,29 @@
+VERSION ?= dev
+
+.PHONY: build test race vet fmt check demo docker clean
+
+build:
+	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/ghostwire ./cmd/ghostwire
+
+test:
+	go test ./...
+
+race:
+	go test -race ./...
+
+vet:
+	go vet ./...
+
+fmt:
+	gofmt -l -w .
+
+check: vet build test race
+
+demo:
+	sh scripts/demo.sh
+
+docker:
+	docker build --build-arg VERSION=$(VERSION) -t ghostwire:$(VERSION) .
+
+clean:
+	rm -rf bin dist
