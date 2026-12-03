@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"ghostwire/internal/capture"
-	"ghostwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/capture"
+	"github.com/kirbx01/spookwire/internal/report"
 )
 
 type StatsSource interface {

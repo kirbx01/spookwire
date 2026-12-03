@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"ghostwire/internal/compare"
-	"ghostwire/internal/config"
-	"ghostwire/internal/redaction"
-	"ghostwire/internal/report"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
-const ReplayHeader = "X-Ghostwire-Replay"
+const ReplayHeader = "X-Spookwire-Replay"
 
 var strippedHeaders = map[string]struct{}{
 	"connection":          {},

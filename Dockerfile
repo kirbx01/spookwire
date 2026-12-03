@@ -4,22 +4,22 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ghostwire ./cmd/ghostwire
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/spookwire ./cmd/spookwire
 
 FROM alpine:3.20
-RUN addgroup -S ghostwire \
-	&& adduser -S -G ghostwire -h /data ghostwire \
+RUN addgroup -S spookwire \
+	&& adduser -S -G spookwire -h /data spookwire \
 	&& mkdir -p /data \
-	&& chown ghostwire:ghostwire /data
-COPY --from=build /out/ghostwire /usr/local/bin/ghostwire
-USER ghostwire
+	&& chown spookwire:spookwire /data
+COPY --from=build /out/spookwire /usr/local/bin/spookwire
+USER spookwire
 WORKDIR /data
-ENV GHOSTWIRE_DB=/data/ghostwire.db \
-	GHOSTWIRE_LISTEN=:8080 \
-	GHOSTWIRE_ADMIN=:9090
+ENV SPOOKWIRE_DB=/data/spookwire.db \
+	SPOOKWIRE_LISTEN=:8080 \
+	SPOOKWIRE_ADMIN=:9090
 VOLUME /data
 EXPOSE 8080 9090
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
 	CMD wget -q -O /dev/null http://127.0.0.1:9090/healthz || exit 1
-ENTRYPOINT ["ghostwire"]
+ENTRYPOINT ["spookwire"]
 CMD ["serve"]

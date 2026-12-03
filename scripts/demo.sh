@@ -27,7 +27,7 @@ wait_for() {
 }
 
 cd "$ROOT"
-go build -o "$WORK/ghostwire" ./cmd/ghostwire
+go build -o "$WORK/spookwire" ./cmd/spookwire
 go build -o "$WORK/servers" ./examples/servers
 
 "$WORK/servers" &
@@ -35,7 +35,7 @@ PIDS="$PIDS $!"
 wait_for http://127.0.0.1:9001/health
 wait_for http://127.0.0.1:9002/health
 
-GHOSTWIRE_DB="$WORK/demo.db" "$WORK/ghostwire" serve \
+SPOOKWIRE_DB="$WORK/demo.db" "$WORK/spookwire" serve \
 	--upstream http://127.0.0.1:9001 \
 	--listen 127.0.0.1:8080 \
 	--admin 127.0.0.1:9090 &
@@ -57,18 +57,18 @@ echo
 kill -TERM "$PROXY_PID"
 wait "$PROXY_PID" || true
 
-export GHOSTWIRE_DB="$WORK/demo.db"
+export SPOOKWIRE_DB="$WORK/demo.db"
 
 echo "== captured traffic"
-"$WORK/ghostwire" capture list
+"$WORK/spookwire" capture list
 
 echo "== the captured POST (credentials and password are redacted)"
-POST_ID=$("$WORK/ghostwire" capture list --method POST --json | sed -n 's/^ *"id": \([0-9]*\),*$/\1/p' | head -n 1)
-"$WORK/ghostwire" capture show "$POST_ID"
+POST_ID=$("$WORK/spookwire" capture list --method POST --json | sed -n 's/^ *"id": \([0-9]*\),*$/\1/p' | head -n 1)
+"$WORK/spookwire" capture show "$POST_ID"
 
 echo "== replay against v2"
-"$WORK/ghostwire" replay --target http://127.0.0.1:9002 --ignore-path generated_at --latency-floor 30ms --out "$ROOT/demo-report.json"
+"$WORK/spookwire" replay --target http://127.0.0.1:9002 --ignore-path generated_at --latency-floor 30ms --out "$ROOT/demo-report.json"
 
 echo "== stored runs"
-"$WORK/ghostwire" report list
+"$WORK/spookwire" report list
 echo "JSON report written to $ROOT/demo-report.json"

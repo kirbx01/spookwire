@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/compare"
-	"ghostwire/internal/redaction"
-	"ghostwire/internal/replay"
-	"ghostwire/internal/report"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/replay"
+	"github.com/kirbx01/spookwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 func jsonServer(status int, body string) *httptest.Server {

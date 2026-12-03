@@ -12,7 +12,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"ghostwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/compare"
 )
 
 var ErrNotFound = errors.New("not found")

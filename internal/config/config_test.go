@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/config"
 )
 
 func env(values map[string]string) func(string) string {
@@ -16,12 +16,12 @@ func env(values map[string]string) func(string) string {
 
 func TestLoadOverridesDefaultsFromEnvironment(t *testing.T) {
 	cfg, err := config.Load(env(map[string]string{
-		"GHOSTWIRE_UPSTREAM":         "http://localhost:9001",
-		"GHOSTWIRE_WORKERS":          "8",
-		"GHOSTWIRE_SAMPLE_RATE":      "0.25",
-		"GHOSTWIRE_UPSTREAM_TIMEOUT": "5s",
-		"GHOSTWIRE_REDACT_HEADERS":   "Authorization, X-Token",
-		"GHOSTWIRE_SHADOW_HEADERS":   "Authorization: Bearer x;X-Env: shadow",
+		"SPOOKWIRE_UPSTREAM":         "http://localhost:9001",
+		"SPOOKWIRE_WORKERS":          "8",
+		"SPOOKWIRE_SAMPLE_RATE":      "0.25",
+		"SPOOKWIRE_UPSTREAM_TIMEOUT": "5s",
+		"SPOOKWIRE_REDACT_HEADERS":   "Authorization, X-Token",
+		"SPOOKWIRE_SHADOW_HEADERS":   "Authorization: Bearer x;X-Env: shadow",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -42,13 +42,13 @@ func TestLoadOverridesDefaultsFromEnvironment(t *testing.T) {
 
 func TestLoadReportsEveryInvalidValue(t *testing.T) {
 	_, err := config.Load(env(map[string]string{
-		"GHOSTWIRE_WORKERS":          "many",
-		"GHOSTWIRE_UPSTREAM_TIMEOUT": "soon",
+		"SPOOKWIRE_WORKERS":          "many",
+		"SPOOKWIRE_UPSTREAM_TIMEOUT": "soon",
 	}))
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, name := range []string{"GHOSTWIRE_WORKERS", "GHOSTWIRE_UPSTREAM_TIMEOUT"} {
+	for _, name := range []string{"SPOOKWIRE_WORKERS", "SPOOKWIRE_UPSTREAM_TIMEOUT"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Fatalf("error does not mention %s: %v", name, err)
 		}
@@ -106,7 +106,7 @@ func TestParseHeaderLines(t *testing.T) {
 }
 
 func TestBindServeFlagsOverrideEnvironmentDefaults(t *testing.T) {
-	cfg, err := config.Load(env(map[string]string{"GHOSTWIRE_WORKERS": "2", "GHOSTWIRE_REDACT_HEADERS": "A,B"}))
+	cfg, err := config.Load(env(map[string]string{"SPOOKWIRE_WORKERS": "2", "SPOOKWIRE_REDACT_HEADERS": "A,B"}))
 	if err != nil {
 		t.Fatal(err)
 	}

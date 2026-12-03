@@ -3,7 +3,7 @@ VERSION ?= dev
 .PHONY: build test race vet fmt check demo docker clean
 
 build:
-	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/ghostwire ./cmd/ghostwire
+	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/spookwire ./cmd/spookwire
 
 test:
 	go test ./...
@@ -23,7 +23,7 @@ demo:
 	sh scripts/demo.sh
 
 docker:
-	docker build --build-arg VERSION=$(VERSION) -t ghostwire:$(VERSION) .
+	docker build --build-arg VERSION=$(VERSION) -t spookwire:$(VERSION) .
 
 clean:
 	rm -rf bin dist

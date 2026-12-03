@@ -5,7 +5,7 @@
 ## Commands to run, in order
 
 ```bash
-unzip ghostwire.zip && cd ghostwire
+unzip spookwire.zip && cd spookwire
 go mod tidy
 gofmt -l -w .
 go build ./...
@@ -13,7 +13,7 @@ go vet ./...
 go test ./...
 go test -race ./...
 sh scripts/demo.sh
-docker build -t ghostwire:local .
+docker build -t spookwire:local .
 docker compose up --build
 ```
 
@@ -38,7 +38,7 @@ docker compose ps
 
 - Compilation of every package, `go vet` and `gofmt` cleanliness.
 - All unit and integration tests, with and without `-race`.
-- Clean startup of `ghostwire serve` and graceful shutdown on SIGINT/SIGTERM.
+- Clean startup of `spookwire serve` and graceful shutdown on SIGINT/SIGTERM.
 - The two-server demo (`scripts/demo.sh`), including the `sed` extraction of the POST capture ID and the exact report contents.
 - Behaviour of `modernc.org/sqlite` with the DSN pragmas used (`busy_timeout`, `journal_mode(WAL)`, `foreign_keys`, `synchronous`), and BLOB/NULL handling of nil byte slices.
 - Docker image build, non-root runtime, volume permissions, the `wget` health check, and Compose networking via `host.docker.internal`.

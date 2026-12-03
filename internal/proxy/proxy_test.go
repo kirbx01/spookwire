@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/capture"
-	"ghostwire/internal/proxy"
+	"github.com/kirbx01/spookwire/internal/capture"
+	"github.com/kirbx01/spookwire/internal/proxy"
 )
 
 type recordingSink struct {

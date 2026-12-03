@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ghostwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/redaction"
 )
 
 func TestHeadersAreMaskedCaseInsensitively(t *testing.T) {

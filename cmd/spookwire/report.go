@@ -10,8 +10,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"ghostwire/internal/config"
-	"ghostwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/report"
 )
 
 func runReport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -30,7 +30,7 @@ func runReport(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: ghostwire report <run-id|list> [--db path] [--json] [--out file]")
+		return errors.New("usage: spookwire report <run-id|list> [--db path] [--json] [--out file]")
 	}
 	store, err := openStore(cfg.DBPath, false)
 	if err != nil {

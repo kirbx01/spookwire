@@ -1,4 +1,4 @@
-module ghostwire
+module github.com/kirbx01/spookwire
 
 go 1.22
 

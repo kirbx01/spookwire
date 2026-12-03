@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/capture"
-	"ghostwire/internal/redaction"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/capture"
+	"github.com/kirbx01/spookwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 func openStore(t *testing.T) *storage.Store {

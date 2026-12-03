@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/compare"
-	"ghostwire/internal/report"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 func ok(method, path string, base, cand time.Duration) storage.Result {

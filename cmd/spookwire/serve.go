@@ -10,12 +10,12 @@ import (
 	"os"
 	"time"
 
-	"ghostwire/internal/capture"
-	"ghostwire/internal/config"
-	"ghostwire/internal/proxy"
-	"ghostwire/internal/redaction"
-	"ghostwire/internal/replay"
-	"ghostwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/capture"
+	"github.com/kirbx01/spookwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/proxy"
+	"github.com/kirbx01/spookwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/replay"
+	"github.com/kirbx01/spookwire/internal/report"
 )
 
 func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -136,7 +136,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		IdleTimeout:       60 * time.Second,
 	}
 
-	fmt.Fprintf(stdout, "ghostwire %s\n", version)
+	fmt.Fprintf(stdout, "spookwire %s\n", version)
 	fmt.Fprintf(stdout, "  proxy    http://%s -> %s\n", proxyLn.Addr(), cfg.Upstream)
 	fmt.Fprintf(stdout, "  admin    http://%s (/healthz, /metrics)\n", adminLn.Addr())
 	if cfg.Shadow != "" {
@@ -165,7 +165,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer drainCancel()
 	if err := pipeline.Close(drainCtx); err != nil {
-		fmt.Fprintln(stderr, "ghostwire:", err)
+		fmt.Fprintln(stderr, "spookwire:", err)
 	}
 
 	if agg != nil {
@@ -176,7 +176,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			err = store.FinishRun(finishCtx, runID, data)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, "ghostwire: could not store shadow report:", err)
+			fmt.Fprintln(stderr, "spookwire: could not store shadow report:", err)
 		}
 	}
 
@@ -184,7 +184,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	fmt.Fprintf(stdout, "stopped: %d requests seen, %d stored, %d dropped, %d sampled out, %d store errors\n",
 		s.Received, s.Stored, s.Dropped, s.SampledOut, s.StoreErrors)
 	if agg != nil {
-		fmt.Fprintf(stdout, "shadow report: ghostwire report %d --db %s\n", runID, cfg.DBPath)
+		fmt.Fprintf(stdout, "shadow report: spookwire report %d --db %s\n", runID, cfg.DBPath)
 	}
 	return serveErr
 }

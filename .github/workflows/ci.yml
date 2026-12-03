@@ -38,10 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build image
-        run: docker build -t ghostwire:ci .
+        run: docker build -t spookwire:ci .
       - name: Smoke test image
         run: |
-          docker run -d --name gw -e GHOSTWIRE_UPSTREAM=http://127.0.0.1:1 -p 9090:9090 ghostwire:ci
+          docker run -d --name gw -e SPOOKWIRE_UPSTREAM=http://127.0.0.1:1 -p 9090:9090 spookwire:ci
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:9090/healthz; then exit 0; fi
             sleep 1

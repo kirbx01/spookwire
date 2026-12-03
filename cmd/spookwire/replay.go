@@ -9,11 +9,11 @@ import (
 	"os"
 	"time"
 
-	"ghostwire/internal/config"
-	"ghostwire/internal/redaction"
-	"ghostwire/internal/replay"
-	"ghostwire/internal/report"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/replay"
+	"github.com/kirbx01/spookwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 const maxFindingsShown = 20
@@ -157,10 +157,10 @@ func runReplay(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	if outcome.Interrupted {
-		fmt.Fprintln(stderr, "ghostwire: interrupted, report covers completed requests only")
+		fmt.Fprintln(stderr, "spookwire: interrupted, report covers completed requests only")
 	}
 	if !asJSON {
-		fmt.Fprintf(stdout, "\nstored as run #%d: ghostwire report %d --db %s\n", runID, runID, cfg.DBPath)
+		fmt.Fprintf(stdout, "\nstored as run #%d: spookwire report %d --db %s\n", runID, runID, cfg.DBPath)
 	}
 	if failOn && rep.HasRegressions() {
 		return exitError{code: 1}

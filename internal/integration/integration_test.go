@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/capture"
-	"ghostwire/internal/compare"
-	"ghostwire/internal/proxy"
-	"ghostwire/internal/redaction"
-	"ghostwire/internal/replay"
-	"ghostwire/internal/report"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/capture"
+	"github.com/kirbx01/spookwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/proxy"
+	"github.com/kirbx01/spookwire/internal/redaction"
+	"github.com/kirbx01/spookwire/internal/replay"
+	"github.com/kirbx01/spookwire/internal/report"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 func api(version string) http.Handler {

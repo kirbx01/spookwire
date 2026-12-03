@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"ghostwire/internal/capture"
+	"github.com/kirbx01/spookwire/internal/capture"
 )
 
 const RequestIDHeader = "X-Request-Id"

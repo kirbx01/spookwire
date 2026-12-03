@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ghostwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/compare"
 )
 
 func jsonResp(status int, body string) compare.Response {

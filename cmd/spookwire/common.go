@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"ghostwire/internal/compare"
-	"ghostwire/internal/config"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 type exitError struct {
@@ -27,7 +27,7 @@ func (e exitError) Error() string {
 }
 
 func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
-	fs := flag.NewFlagSet("ghostwire "+name, flag.ContinueOnError)
+	fs := flag.NewFlagSet("spookwire "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	return fs
 }
@@ -54,7 +54,7 @@ func openStore(path string, create bool) (*storage.Store, error) {
 	if !create {
 		if _, err := os.Stat(path); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				return nil, fmt.Errorf("database %q does not exist; run \"ghostwire serve\" first or pass --db", path)
+				return nil, fmt.Errorf("database %q does not exist; run \"spookwire serve\" first or pass --db", path)
 			}
 			return nil, err
 		}

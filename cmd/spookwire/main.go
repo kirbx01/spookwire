@@ -13,10 +13,10 @@ import (
 
 var version = "dev"
 
-const usageText = `Ghostwire captures API traffic, replays it against another API version and reports behavioural regressions.
+const usageText = `Spookwire captures API traffic, replays it against another API version and reports behavioural regressions.
 
 Usage:
-  ghostwire <command> [flags]
+  spookwire <command> [flags]
 
 Commands:
   serve                 run the capturing reverse proxy (optionally with a live shadow upstream)
@@ -26,8 +26,8 @@ Commands:
   report <id|list>      show the regression report of a replay or shadow run
   version               print the version
 
-Run "ghostwire <command> -h" for the flags of a command.
-Every flag with an "env" note can also be set through that GHOSTWIRE_* environment variable.
+Run "spookwire <command> -h" for the flags of a command.
+Every flag with an "env" note can also be set through that SPOOKWIRE_* environment variable.
 `
 
 func usage(w io.Writer) {
@@ -57,13 +57,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "report":
 		err = runReport(ctx, args[1:], stdout, stderr)
 	case "version", "--version", "-v":
-		fmt.Fprintln(stdout, "ghostwire", version)
+		fmt.Fprintln(stdout, "spookwire", version)
 		return 0
 	case "help", "--help", "-h":
 		usage(stdout)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "ghostwire: unknown command %q\n\n", args[0])
+		fmt.Fprintf(stderr, "spookwire: unknown command %q\n\n", args[0])
 		usage(stderr)
 		return 2
 	}
@@ -75,7 +75,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case errors.As(err, &exit):
 		return exit.code
 	default:
-		fmt.Fprintln(stderr, "ghostwire:", err)
+		fmt.Fprintln(stderr, "spookwire:", err)
 		return 1
 	}
 }

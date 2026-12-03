@@ -13,8 +13,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"ghostwire/internal/compare"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/compare"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 const (

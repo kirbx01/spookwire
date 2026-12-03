@@ -10,8 +10,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"ghostwire/internal/config"
-	"ghostwire/internal/storage"
+	"github.com/kirbx01/spookwire/internal/config"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 type captureJSON struct {
@@ -66,7 +66,7 @@ func toCaptureJSON(c storage.Capture, detail bool) captureJSON {
 
 func runCapture(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: ghostwire capture <list|show> [flags]")
+		return errors.New("usage: spookwire capture <list|show> [flags]")
 	}
 	switch args[0] {
 	case "list":
@@ -193,7 +193,7 @@ func captureShow(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: ghostwire capture show <id> [--db path] [--json] [--no-body]")
+		return errors.New("usage: spookwire capture show <id> [--db path] [--json] [--no-body]")
 	}
 	id, err := parseID(positional[0])
 	if err != nil {
