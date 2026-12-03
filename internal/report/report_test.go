@@ -17,13 +17,13 @@ func ok(method, path string, base, cand time.Duration) storage.Result {
 
 func TestNormalizePath(t *testing.T) {
 	cases := map[string]string{
-		"/users/42":                  "/users/{id}",
-		"/users/42/orders/7":         "/users/{id}/orders/{id}",
-		"/users/me":                  "/users/me",
+		"/users/42":          "/users/{id}",
+		"/users/42/orders/7": "/users/{id}/orders/{id}",
+		"/users/me":          "/users/me",
 		"/items/123e4567-e89b-12d3-a456-426614174000": "/items/{id}",
-		"/blobs/0123456789abcdef":    "/blobs/{id}",
-		"":                           "/",
-		"/":                          "/",
+		"/blobs/0123456789abcdef":                     "/blobs/{id}",
+		"":                                            "/",
+		"/":                                           "/",
 	}
 	for in, want := range cases {
 		if got := report.NormalizePath(in); got != want {

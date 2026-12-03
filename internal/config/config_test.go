@@ -16,12 +16,12 @@ func env(values map[string]string) func(string) string {
 
 func TestLoadOverridesDefaultsFromEnvironment(t *testing.T) {
 	cfg, err := config.Load(env(map[string]string{
-		"GHOSTWIRE_UPSTREAM":       "http://localhost:9001",
-		"GHOSTWIRE_WORKERS":        "8",
-		"GHOSTWIRE_SAMPLE_RATE":    "0.25",
+		"GHOSTWIRE_UPSTREAM":         "http://localhost:9001",
+		"GHOSTWIRE_WORKERS":          "8",
+		"GHOSTWIRE_SAMPLE_RATE":      "0.25",
 		"GHOSTWIRE_UPSTREAM_TIMEOUT": "5s",
-		"GHOSTWIRE_REDACT_HEADERS": "Authorization, X-Token",
-		"GHOSTWIRE_SHADOW_HEADERS": "Authorization: Bearer x;X-Env: shadow",
+		"GHOSTWIRE_REDACT_HEADERS":   "Authorization, X-Token",
+		"GHOSTWIRE_SHADOW_HEADERS":   "Authorization: Bearer x;X-Env: shadow",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestLoadOverridesDefaultsFromEnvironment(t *testing.T) {
 
 func TestLoadReportsEveryInvalidValue(t *testing.T) {
 	_, err := config.Load(env(map[string]string{
-		"GHOSTWIRE_WORKERS":         "many",
+		"GHOSTWIRE_WORKERS":          "many",
 		"GHOSTWIRE_UPSTREAM_TIMEOUT": "soon",
 	}))
 	if err == nil {

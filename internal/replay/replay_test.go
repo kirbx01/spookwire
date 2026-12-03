@@ -164,11 +164,11 @@ func TestReplayNeverForwardsCapturedCredentials(t *testing.T) {
 
 	c := baseline(7, "GET", "/a", 200, "")
 	c.RequestHeaders = http.Header{
-		"Authorization":  {"Bearer real-token"},
-		"Cookie":         {"sid=real"},
-		"X-Api-Key":      {"real-key"},
-		"X-Masked":       {redaction.Mask},
-		"X-Custom":       {"keep"},
+		"Authorization":   {"Bearer real-token"},
+		"Cookie":          {"sid=real"},
+		"X-Api-Key":       {"real-key"},
+		"X-Masked":        {redaction.Mask},
+		"X-Custom":        {"keep"},
 		"X-Forwarded-For": {"1.2.3.4"},
 	}
 
