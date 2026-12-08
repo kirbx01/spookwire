@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -126,9 +127,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	requestHeader := r.Header.Clone()
 	reqBuf := &limitedBuffer{max: h.opts.MaxCaptureBytes}
-	if r.Body != nil && r.Body != http.NoBody {
-		r.Body = &bodyTap{ReadCloser: http.MaxBytesReader(w, r.Body, h.opts.MaxRequestBytes), buf: reqBuf}
-	}
 	rec := &recorder{ResponseWriter: w, buf: &limitedBuffer{max: h.opts.MaxCaptureBytes}}
 
 	defer func() {
@@ -165,6 +163,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		holder.err = fmt.Errorf("request body of %d bytes exceeds limit of %d", r.ContentLength, h.opts.MaxRequestBytes)
 		http.Error(rec, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
 		return
+	}
+	if r.Body != nil && r.Body != http.NoBody {
+		body, err := io.ReadAll(io.LimitReader(r.Body, h.opts.MaxRequestBytes+1))
+		if err != nil {
+			rec.Header().Set(RequestIDHeader, id)
+			holder.err = err
+			http.Error(rec, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		if int64(len(body)) > h.opts.MaxRequestBytes {
+			rec.Header().Set(RequestIDHeader, id)
+			holder.err = fmt.Errorf("request body exceeds limit of %d", h.opts.MaxRequestBytes)
+			http.Error(rec, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = &bodyTap{ReadCloser: io.NopCloser(bytes.NewReader(body)), buf: reqBuf}
+		r.ContentLength = int64(len(body))
 	}
 	h.rp.ServeHTTP(rec, r)
 }

@@ -282,6 +282,28 @@ func TestRequestBodyLimit(t *testing.T) {
 	}
 }
 
+func TestStreamingRequestBodyLimit(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+	}))
+	defer upstream.Close()
+	px := newProxyServer(t, upstream.URL, &recordingSink{}, func(o *proxy.Options) { o.MaxRequestBytes = 16 })
+
+	req, _ := http.NewRequest(http.MethodPost, px.URL+"/stream", io.NopCloser(strings.NewReader(strings.Repeat("z", 100))))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", resp.StatusCode)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("stream exceeding the body limit reached the upstream")
+	}
+}
+
 func TestCaptureTruncationDoesNotAffectClient(t *testing.T) {
 	payload := strings.Repeat("abcdefghij", 100)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
