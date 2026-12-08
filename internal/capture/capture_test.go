@@ -281,3 +281,41 @@ func TestCaptureEventMetadataIsPreserved(t *testing.T) {
 		t.Fatalf("capture bodies = %q / %q", c.RequestBody, c.ResponseBody)
 	}
 }
+
+func TestConcurrentSubmissionsAreAccounted(t *testing.T) {
+	store := openStore(t)
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 4, QueueSize: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+
+	const submissions = 200
+	var wg sync.WaitGroup
+	accepted := make(chan bool, submissions)
+	for i := 0; i < submissions; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			accepted <- p.Submit(event("/concurrent"))
+		}()
+	}
+	wg.Wait()
+	close(accepted)
+
+	acceptedCount := 0
+	for ok := range accepted {
+		if ok {
+			acceptedCount++
+		}
+	}
+	closeWithin(t, p, 5*time.Second)
+
+	s := p.Stats()
+	if s.Received != submissions || s.Enqueued != uint64(acceptedCount) {
+		t.Fatalf("unexpected concurrent accounting: %+v accepted=%d", s, acceptedCount)
+	}
+	if s.Dropped+s.Enqueued+s.SampledOut != submissions {
+		t.Fatalf("accounting mismatch: %+v", s)
+	}
+}
