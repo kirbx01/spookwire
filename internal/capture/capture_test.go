@@ -349,3 +349,21 @@ func TestCloseTimeoutCancelsBlockedWorker(t *testing.T) {
 		t.Fatal("Close did not return")
 	}
 }
+
+func TestCloseDrainsQueuedEvents(t *testing.T) {
+	store := openStore(t)
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 2, QueueSize: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	for i := 0; i < 8; i++ {
+		if !p.Submit(event("/drain")) {
+			t.Fatalf("submission %d rejected", i)
+		}
+	}
+	closeWithin(t, p, 5*time.Second)
+	if s := p.Stats(); s.Stored != 8 || s.QueueLength != 0 {
+		t.Fatalf("queued events were not drained: %+v", s)
+	}
+}
