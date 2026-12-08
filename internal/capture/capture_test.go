@@ -250,3 +250,34 @@ func TestNewValidatesOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureEventMetadataIsPreserved(t *testing.T) {
+	store := openStore(t)
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	ev := event("/metadata")
+	ev.RawQuery = "page=2&sort=name"
+	ev.RequestBody = []byte(`{"kind":"request"}`)
+	ev.ResponseBody = []byte(`{"kind":"response"}`)
+	ev.Status = http.StatusAccepted
+	ev.Latency = 37 * time.Millisecond
+	if !p.Submit(ev) {
+		t.Fatal("submit rejected")
+	}
+	closeWithin(t, p, 5*time.Second)
+
+	got, err := store.ListCaptures(context.Background(), storage.Filter{Bodies: true})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("captures = %v, %v", got, err)
+	}
+	c := got[0]
+	if c.RequestID != ev.RequestID || !c.CapturedAt.Equal(ev.StartedAt) || c.Method != ev.Method || c.Host != ev.Host || c.Path != ev.Path || c.Query != ev.RawQuery || c.Status != ev.Status || c.Latency != ev.Latency {
+		t.Fatalf("capture metadata mismatch: got %+v want %+v", c, ev)
+	}
+	if string(c.RequestBody) != `{"kind":"request"}` || string(c.ResponseBody) != `{"kind":"response"}` {
+		t.Fatalf("capture bodies = %q / %q", c.RequestBody, c.ResponseBody)
+	}
+}
