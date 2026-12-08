@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"strings"
@@ -95,7 +96,7 @@ func New(opts Options) (*Pipeline, error) {
 	if opts.QueueSize < 1 {
 		return nil, errors.New("capture: queue size must be at least 1")
 	}
-	if opts.SampleRate < 0 || opts.SampleRate > 1 {
+	if math.IsNaN(opts.SampleRate) || math.IsInf(opts.SampleRate, 0) || opts.SampleRate < 0 || opts.SampleRate > 1 {
 		return nil, errors.New("capture: sample rate must be between 0 and 1")
 	}
 	ctx, cancel := context.WithCancel(context.Background())

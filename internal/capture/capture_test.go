@@ -2,6 +2,7 @@ package capture_test
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -239,6 +240,9 @@ func TestNewValidatesOptions(t *testing.T) {
 		{Store: store, Workers: 0, QueueSize: 1, SampleRate: 1},
 		{Store: store, Workers: 1, QueueSize: 0, SampleRate: 1},
 		{Store: store, Workers: 1, QueueSize: 1, SampleRate: 1.5},
+		{Store: store, Workers: 1, QueueSize: 1, SampleRate: math.NaN()},
+		{Store: store, Workers: 1, QueueSize: 1, SampleRate: math.Inf(1)},
+		{Store: store, Workers: 1, QueueSize: 1, SampleRate: math.Inf(-1)},
 	}
 	for i, opts := range bad {
 		if _, err := capture.New(opts); err == nil {
