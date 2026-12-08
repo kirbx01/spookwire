@@ -419,3 +419,24 @@ func TestAdminHealthAndMetrics(t *testing.T) {
 		t.Fatalf("healthz with failing store = %d, want 503", resp.StatusCode)
 	}
 }
+
+func TestForwardsStatusHeaderAndBody(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Proxy-Test", "forwarded")
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusConflict)
+		fmt.Fprint(w, "upstream-response")
+	}))
+	defer upstream.Close()
+	px := newProxyServer(t, upstream.URL, &recordingSink{}, nil)
+
+	resp, err := http.Get(px.URL + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusConflict || resp.Header.Get("X-Proxy-Test") != "forwarded" || string(body) != "upstream-response" {
+		t.Fatalf("unexpected forwarded response: status=%d header=%q body=%q", resp.StatusCode, resp.Header.Get("X-Proxy-Test"), body)
+	}
+}
