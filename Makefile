@@ -1,6 +1,6 @@
 VERSION ?= dev
 
-.PHONY: build test race vet fmt check demo docker clean
+.PHONY: build test race vet fmt check demo docker clean verify
 
 build:
 	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/spookwire ./cmd/spookwire
@@ -27,3 +27,6 @@ docker:
 
 clean:
 	rm -rf bin dist
+
+verify:
+	go mod verify
