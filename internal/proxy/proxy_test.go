@@ -139,6 +139,29 @@ func TestHonoursValidIncomingRequestID(t *testing.T) {
 	}
 }
 
+func TestReplacesInvalidIncomingRequestID(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.Header.Get(proxy.RequestIDHeader))
+	}))
+	defer upstream.Close()
+	px := newProxyServer(t, upstream.URL, &recordingSink{}, nil)
+
+	req, _ := http.NewRequest(http.MethodGet, px.URL+"/", nil)
+	req.Header.Set(proxy.RequestIDHeader, "bad id with spaces")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if string(body) == "bad id with spaces" || string(body) == "" {
+		t.Fatalf("invalid request ID was accepted: %q", body)
+	}
+	if resp.Header.Get(proxy.RequestIDHeader) != string(body) {
+		t.Fatal("generated request ID was not returned in the response")
+	}
+}
+
 func TestConcurrentRequests(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(5 * time.Millisecond)
