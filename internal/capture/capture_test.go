@@ -367,3 +367,18 @@ func TestCloseDrainsQueuedEvents(t *testing.T) {
 		t.Fatalf("queued events were not drained: %+v", s)
 	}
 }
+
+func TestRepeatedCloseIsIdempotent(t *testing.T) {
+	store := openStore(t)
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	closeWithin(t, p, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := p.Close(ctx); err != nil {
+		t.Fatalf("second close failed: %v", err)
+	}
+}
