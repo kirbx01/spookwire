@@ -4,6 +4,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -211,6 +213,12 @@ func ParseBaseURL(raw string) (*url.URL, error) {
 	if u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("URL %q must not contain a query or fragment", raw)
 	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("URL %q has invalid port %q", raw, port)
+		}
+	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = ""
 	return u, nil
@@ -237,7 +245,13 @@ func (c Config) Validate() error {
 	if c.QueueSize < 1 {
 		errs = append(errs, errors.New("queue size must be at least 1"))
 	}
-	if c.SampleRate < 0 || c.SampleRate > 1 {
+	if err := validateTCPAddress("listen", c.Listen); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateTCPAddress("admin", c.Admin); err != nil {
+		errs = append(errs, err)
+	}
+	if math.IsNaN(c.SampleRate) || math.IsInf(c.SampleRate, 0) || c.SampleRate < 0 || c.SampleRate > 1 {
 		errs = append(errs, errors.New("sample rate must be between 0 and 1"))
 	}
 	if c.MaxRequestBytes < 1 {
@@ -261,8 +275,11 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s must be positive", d.name))
 		}
 	}
-	if c.Compare.LatencyRatio < 0 {
-		errs = append(errs, errors.New("latency ratio must not be negative"))
+	if math.IsNaN(c.Compare.LatencyRatio) || math.IsInf(c.Compare.LatencyRatio, 0) || c.Compare.LatencyRatio < 0 {
+		errs = append(errs, errors.New("latency ratio must not be negative or non-finite"))
+	}
+	if c.Compare.LatencyFloor < 0 {
+		errs = append(errs, errors.New("latency floor must not be negative"))
 	}
 	if c.Shadow != "" {
 		if _, err := ParseBaseURL(c.Shadow); err != nil {
@@ -361,4 +378,19 @@ func BindServe(fs *flag.FlagSet, c *Config) {
 	fs.Var(NewRepeatValue(&c.ShadowHeaders), "shadow-header", "header sent to the shadow as \"Name: value\", repeatable (env SPOOKWIRE_SHADOW_HEADERS, ';' separated)")
 	BindRedact(fs, &c.Redact)
 	BindCompare(fs, &c.Compare)
+}
+
+func validateTCPAddress(name, raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return fmt.Errorf("%s address must not be empty", name)
+	}
+	_, port, err := net.SplitHostPort(raw)
+	if err != nil {
+		return fmt.Errorf("invalid %s address %q: %w", name, raw, err)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("invalid %s address %q: port must be between 1 and 65535", name, raw)
+	}
+	return nil
 }

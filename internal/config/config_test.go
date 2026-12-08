@@ -3,6 +3,7 @@ package config_test
 import (
 	"flag"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,68 @@ func TestBindServeFlagsOverrideEnvironmentDefaults(t *testing.T) {
 	}
 	if len(cfg.ShadowHeaders) != 1 || cfg.ShadowHeaders[0] != "X: a, b" {
 		t.Fatalf("shadow headers = %v", cfg.ShadowHeaders)
+	}
+}
+
+func TestValidateRejectsInvalidPorts(t *testing.T) {
+	for _, bad := range []string{"http://localhost:-1", "http://localhost:70000", "http://localhost:abc"} {
+		cfg := config.Default()
+		cfg.Upstream = bad
+		if err := cfg.ValidateServe(); err == nil {
+			t.Fatalf("expected error for URL %q", bad)
+		}
+	}
+}
+
+func TestValidateRejectsInvalidListenAddresses(t *testing.T) {
+	for _, bad := range []string{"missing-port", "localhost:70000", "localhost:-1", ""} {
+		cfg := config.Default()
+		cfg.Listen = bad
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("expected error for listen address %q", bad)
+		}
+	}
+}
+
+func TestValidateRejectsInvalidTimeouts(t *testing.T) {
+	cfg := config.Default()
+	cfg.Upstream = "http://localhost:9001"
+	cfg.UpstreamTimeout = 0
+	cfg.ShutdownTimeout = -time.Second
+	if err := cfg.ValidateServe(); err == nil {
+		t.Fatal("expected timeout validation error")
+	}
+}
+
+func TestValidateRejectsNonFiniteSampleRates(t *testing.T) {
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		cfg := config.Default()
+		cfg.Upstream = "http://localhost:9001"
+		cfg.SampleRate = bad
+		if err := cfg.ValidateServe(); err == nil {
+			t.Fatalf("expected error for sample rate %v", bad)
+		}
+	}
+}
+
+func TestValidateRejectsInvalidEdges(t *testing.T) {
+	cfg := config.Default()
+	cfg.Upstream = "http://localhost:70000"
+	cfg.Listen = "missing-port"
+	cfg.Admin = ""
+	cfg.SampleRate = math.NaN()
+	cfg.MaxRequestBytes = 0
+	cfg.ReadTimeout = 0
+	cfg.Compare.LatencyRatio = math.Inf(1)
+	cfg.Compare.LatencyFloor = -time.Millisecond
+
+	err := cfg.ValidateServe()
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+	for _, want := range []string{"invalid port", "listen address", "admin address", "sample rate", "max request bytes", "read timeout", "latency ratio", "latency floor", "upstream"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error does not mention %q: %v", want, err)
+		}
 	}
 }
