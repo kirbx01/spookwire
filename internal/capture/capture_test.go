@@ -319,3 +319,33 @@ func TestConcurrentSubmissionsAreAccounted(t *testing.T) {
 		t.Fatalf("accounting mismatch: %+v", s)
 	}
 }
+
+func TestCloseTimeoutCancelsBlockedWorker(t *testing.T) {
+	store := openStore(t)
+	shadow := &blockingShadow{entered: make(chan struct{}), release: make(chan struct{})}
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 4, Shadow: shadow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	p.Submit(event("/blocked"))
+	select {
+	case <-shadow.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker never reached shadow")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- p.Close(ctx) }()
+	close(shadow.release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("close unexpectedly failed after worker release: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+}
