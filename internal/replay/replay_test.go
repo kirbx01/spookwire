@@ -316,6 +316,39 @@ func TestReplayOversizedResponsePreservesStatusAndDuration(t *testing.T) {
 	}
 }
 
+func TestReplayHandlesTruncatedAndEmptyResponses(t *testing.T) {
+	t.Run("truncated response is a read error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "20")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("short"))
+		}))
+		defer srv.Close()
+		res := newReplayer(t, srv.URL, nil).Do(context.Background(), baseline(1, "GET", "/truncated", 200, ""))
+		if res.Error == "" {
+			t.Fatal("truncated response was not reported as an error")
+		}
+		if res.CandidateStatus != http.StatusBadGateway || res.CandidateLatency <= 0 {
+			t.Fatalf("truncated response metadata was lost: status=%d latency=%s", res.CandidateStatus, res.CandidateLatency)
+		}
+		if !res.Diff.Empty() {
+			t.Fatal("failed response read must not be classified as an API difference")
+		}
+	})
+
+	t.Run("empty response compares normally", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+		res := newReplayer(t, srv.URL, nil).Do(context.Background(), baseline(2, "GET", "/empty", http.StatusOK, ""))
+		if res.Error != "" || res.CandidateStatus != http.StatusOK || !res.Diff.Empty() {
+			t.Fatalf("unexpected empty response result: status=%d error=%q diff=%+v", res.CandidateStatus, res.Error, res.Diff.Differences)
+		}
+	})
+}
+
 func TestReplayUnreachableTargetIsFailure(t *testing.T) {
 	srv := jsonServer(200, `{}`)
 	target := srv.URL
