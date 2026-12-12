@@ -149,6 +149,9 @@ func (p *Pipeline) Submit(ev Event) bool {
 	}
 }
 
+// Close stops submissions and drains queued events until ctx is canceled. On
+// cancellation it cancels in-flight work and returns without waiting forever;
+// workers and observers must honor their context to terminate promptly.
 func (p *Pipeline) Close(ctx context.Context) error {
 	p.mu.Lock()
 	if p.closed {
@@ -170,7 +173,6 @@ func (p *Pipeline) Close(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		p.cancel()
-		<-done
 		return fmt.Errorf("capture queue not fully drained: %w", ctx.Err())
 	}
 }

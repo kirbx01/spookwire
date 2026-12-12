@@ -356,6 +356,19 @@ type contextAwareShadow struct {
 	canceled chan struct{}
 }
 
+type uncooperativeShadow struct {
+	entered  chan struct{}
+	release  chan struct{}
+	finished chan struct{}
+}
+
+func (s *uncooperativeShadow) Observe(context.Context, storage.Capture) error {
+	close(s.entered)
+	<-s.release
+	close(s.finished)
+	return nil
+}
+
 func (s *contextAwareShadow) Observe(ctx context.Context, c storage.Capture) error {
 	close(s.entered)
 	<-ctx.Done()
@@ -386,6 +399,38 @@ func TestCloseDeadlinePropagatesCancellationToWorker(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker context was not canceled")
 	}
+}
+
+func TestCloseReturnsAtDeadlineWhenWorkerIgnoresCancellation(t *testing.T) {
+	store := openStore(t)
+	shadow := &uncooperativeShadow{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan struct{})}
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 1, Shadow: shadow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	if !p.Submit(event("/uncooperative")) {
+		t.Fatal("submission rejected")
+	}
+	<-shadow.entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- p.Close(ctx) }()
+
+	select {
+	case err := <-closeDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Close error = %v, want deadline exceeded", err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		close(shadow.release)
+		<-closeDone
+		t.Fatal("Close did not return by its deadline for an uncooperative worker")
+	}
+	close(shadow.release)
+	<-shadow.finished
 }
 
 func TestCloseDrainsQueuedEvents(t *testing.T) {
