@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/kirbx01/spookwire/internal/capture"
 	"github.com/kirbx01/spookwire/internal/proxy"
+	"github.com/kirbx01/spookwire/internal/storage"
 )
 
 type recordingSink struct {
@@ -26,6 +28,21 @@ type recordingSink struct {
 type failingSink struct{}
 
 func (failingSink) Submit(capture.Event) bool { return false }
+
+type blockedFailingShadow struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *blockedFailingShadow) Observe(ctx context.Context, c storage.Capture) error {
+	close(s.entered)
+	select {
+	case <-s.release:
+		return fmt.Errorf("shadow unavailable")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 func (s *recordingSink) Submit(ev capture.Event) bool {
 	s.mu.Lock()
@@ -358,6 +375,78 @@ func TestCaptureFailureDoesNotChangeLiveResponse(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusAccepted || resp.Header.Get("X-Upstream") != "preserved" || string(body) != "upstream-body" {
 		t.Fatalf("live response changed after capture rejection: status=%d header=%q body=%q", resp.StatusCode, resp.Header.Get("X-Upstream"), body)
+	}
+}
+
+func TestBlockedShadowDoesNotDelayLiveResponse(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Upstream", "preserved")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, "upstream-body")
+	}))
+	defer upstream.Close()
+	store, err := storage.Open(filepath.Join(t.TempDir(), "shadow.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	shadow := &blockedFailingShadow{entered: make(chan struct{}), release: make(chan struct{})}
+	pipeline, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 4, Shadow: shadow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipeline.Start()
+	var releaseOnce sync.Once
+	releaseShadow := func() { releaseOnce.Do(func() { close(shadow.release) }) }
+	defer func() {
+		releaseShadow()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = pipeline.Close(ctx)
+	}()
+	px := newProxyServer(t, upstream.URL, pipeline, nil)
+	defer px.Close()
+
+	type response struct {
+		status int
+		header string
+		body   string
+		err    error
+	}
+	responseCh := make(chan response, 1)
+	go func() {
+		resp, err := http.Get(px.URL + "/slow-shadow")
+		if err != nil {
+			responseCh <- response{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		responseCh <- response{status: resp.StatusCode, header: resp.Header.Get("X-Upstream"), body: string(body), err: err}
+	}()
+
+	select {
+	case <-shadow.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shadow worker did not start")
+	}
+	select {
+	case got := <-responseCh:
+		if got.err != nil || got.status != http.StatusAccepted || got.header != "preserved" || got.body != "upstream-body" {
+			t.Fatalf("live response changed: status=%d header=%q body=%q err=%v", got.status, got.header, got.body, got.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked shadow delayed the live response")
+	}
+
+	releaseShadow()
+	closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := pipeline.Close(closeCtx); err != nil {
+		t.Fatal(err)
+	}
+	if stats := pipeline.Stats(); stats.ShadowErrors != 1 || stats.Stored != 1 {
+		t.Fatalf("shadow failure was not observable: %+v", stats)
 	}
 }
 
