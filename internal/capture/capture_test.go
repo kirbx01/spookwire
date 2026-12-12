@@ -433,6 +433,41 @@ func TestCloseReturnsAtDeadlineWhenWorkerIgnoresCancellation(t *testing.T) {
 	<-shadow.finished
 }
 
+func TestConcurrentCloseCallsWaitForShutdownOrTheirDeadline(t *testing.T) {
+	store := openStore(t)
+	shadow := &uncooperativeShadow{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan struct{})}
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 1, Shadow: shadow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	if !p.Submit(event("/concurrent-close")) {
+		t.Fatal("submission rejected")
+	}
+	<-shadow.entered
+
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+			defer cancel()
+			<-start
+			results <- p.Close(ctx)
+		}()
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		if err := <-results; !errors.Is(err, context.DeadlineExceeded) {
+			close(shadow.release)
+			<-shadow.finished
+			t.Fatalf("Close caller %d returned %v, want deadline exceeded", i, err)
+		}
+	}
+	close(shadow.release)
+	<-shadow.finished
+}
+
 func TestCloseDrainsQueuedEvents(t *testing.T) {
 	store := openStore(t)
 	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 2, QueueSize: 8})

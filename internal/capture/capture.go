@@ -68,6 +68,7 @@ type Pipeline struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+	done   chan struct{}
 
 	mu     sync.RWMutex
 	closed bool
@@ -105,10 +106,16 @@ func New(opts Options) (*Pipeline, error) {
 		queue:  make(chan Event, opts.QueueSize),
 		ctx:    ctx,
 		cancel: cancel,
+		done:   make(chan struct{}),
 	}, nil
 }
 
 func (p *Pipeline) Start() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
 	p.once.Do(func() {
 		for i := 0; i < p.opts.Workers; i++ {
 			p.wg.Add(1)
@@ -154,21 +161,18 @@ func (p *Pipeline) Submit(ev Event) bool {
 // workers and observers must honor their context to terminate promptly.
 func (p *Pipeline) Close(ctx context.Context) error {
 	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return nil
+	if !p.closed {
+		p.closed = true
+		close(p.queue)
+		go func() {
+			p.wg.Wait()
+			close(p.done)
+		}()
 	}
-	p.closed = true
-	close(p.queue)
 	p.mu.Unlock()
 
-	done := make(chan struct{})
-	go func() {
-		p.wg.Wait()
-		close(done)
-	}()
 	select {
-	case <-done:
+	case <-p.done:
 		p.cancel()
 		return nil
 	case <-ctx.Done():
