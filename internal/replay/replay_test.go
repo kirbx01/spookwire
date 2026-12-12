@@ -299,6 +299,23 @@ func TestReplayTimeoutIsReportedAsFailure(t *testing.T) {
 	}
 }
 
+func TestReplayOversizedResponsePreservesStatusAndDuration(t *testing.T) {
+	srv := jsonServer(http.StatusCreated, `{"payload":"too-large"}`)
+	defer srv.Close()
+	r := newReplayer(t, srv.URL, func(o *replay.Options) { o.MaxBodyBytes = 4 })
+
+	res := r.Do(context.Background(), baseline(1, "GET", "/large", http.StatusCreated, ""))
+	if res.Error == "" {
+		t.Fatal("expected oversized response failure")
+	}
+	if res.CandidateStatus != http.StatusCreated {
+		t.Fatalf("candidate status = %d, want %d", res.CandidateStatus, http.StatusCreated)
+	}
+	if res.CandidateLatency <= 0 {
+		t.Fatal("candidate duration was not recorded for an oversized response")
+	}
+}
+
 func TestReplayUnreachableTargetIsFailure(t *testing.T) {
 	srv := jsonServer(200, `{}`)
 	target := srv.URL

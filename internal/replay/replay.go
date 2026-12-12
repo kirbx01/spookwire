@@ -201,9 +201,11 @@ func (r *Replayer) Do(ctx context.Context, c storage.Capture) storage.Result {
 		res.Error = err.Error()
 		return res
 	}
+	res.CandidateStatus = resp.StatusCode
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, r.opts.MaxBodyBytes+1))
 	latency := time.Since(start)
+	res.CandidateLatency = latency
 	if err != nil {
 		res.Error = fmt.Sprintf("read response: %v", err)
 		return res
@@ -225,8 +227,6 @@ func (r *Replayer) Do(ctx context.Context, c storage.Capture) storage.Result {
 		BodyTruncated: c.ResponseTruncated,
 		Latency:       c.Latency,
 	}
-	res.CandidateStatus = resp.StatusCode
-	res.CandidateLatency = latency
 	res.Diff = compare.Compare(baseline, candidate, r.opts.Compare)
 	return res
 }
