@@ -1,6 +1,6 @@
 # spookwire
 
-> **Status: unverified source drop.** This repository was written without access to a Go toolchain, Docker or the network. It has not been compiled, vetted or tested. Read [VALIDATION.md](VALIDATION.md) and run the listed commands before relying on any statement below. Output samples in this README are hand-written illustrations, not captured runs.
+> **Validation:** `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./...`, `gofmt -l .`, and the Docker image build pass on the current checkout. The demo script uses fixed ports and could not run in the last validation because ports 8080 and 9090 were already occupied. Output samples in this README are hand-written illustrations, not captured runs.
 
 spookwire is a developer tool that sits between an API client and an upstream HTTP server. It captures traffic, stores it in SQLite, replays it against another version of the API and reports behavioural regressions.
 
@@ -15,7 +15,7 @@ Differences are classified so that noise does not drown signal: key order and wh
 - **Reverse proxy** with configurable upstream and listen address, concurrent connections, request IDs, request/upstream timeouts, request body limits and graceful shutdown.
 - **Asynchronous capture** through a bounded worker pool. Persistence never blocks the client response. When the queue is full, new events are dropped and counted (explicit `drop-newest` policy).
 - **Sampling** of captured traffic by rate.
-- **Redaction** of headers, JSON/form body fields and query parameters before anything is stored.
+- **Redaction** of headers, JSON/form body fields and query parameters before anything is stored. Malformed JSON-looking bodies are fully masked when they cannot be parsed, regardless of the declared content type.
 - **SQLite storage** with migrations and indexed queries.
 - **Replay** against any target with concurrency, rate limiting, filtering, timeouts and cancellation. Safe methods only by default; credentials are never forwarded.
 - **Live shadow mode**: while proxying, every captured request is also replayed to a shadow upstream and compared, continuously.
@@ -57,6 +57,8 @@ How each box maps to code:
 
 The "production response" used as comparison baseline is the one captured (and redacted) by the proxy, not a second live call to production.
 
+Capture shutdown closes submissions and drains accepted events until its context is canceled. If the deadline expires, the pipeline cancels in-flight work and returns without waiting indefinitely. Workers and shadow observers must honor their context to terminate promptly; Go cannot forcibly stop an arbitrary goroutine.
+
 Package layout:
 
 ```
@@ -84,7 +86,7 @@ go mod tidy
 go build -o bin/spookwire ./cmd/spookwire
 ```
 
-`go.sum` is not included in this drop; `go mod tidy` generates it. Commit the generated `go.sum` afterwards (the Dockerfile requires it).
+The repository includes `go.sum`, which the Docker build uses to resolve dependencies reproducibly.
 
 ## Quick start
 

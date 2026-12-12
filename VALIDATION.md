@@ -1,52 +1,36 @@
 # Validation
 
-**This ZIP is unverified.** The environment that produced it had no Go toolchain, no Docker and no network access. Nothing in it has been compiled, vetted, tested, run or rendered. No result is claimed.
+Validation was run against the current repository checkout on Linux with Go 1.27.4 and Docker 29.10.1.
 
-## Commands to run, in order
+## Passed
 
-```bash
-unzip spookwire.zip && cd spookwire
-go mod tidy
-gofmt -l -w .
-go build ./...
-go vet ./...
+```text
 go test ./...
 go test -race ./...
-sh scripts/demo.sh
-docker build -t spookwire:local .
-docker compose up --build
+go vet ./...
+go build ./...
+gofmt -l .
+docker build -t spookwire:day2-check .
 ```
 
-Then, with `docker compose up` running (and an upstream on `http://host.docker.internal:9001`, for example `go run ./examples/servers`):
+The full unit and integration test suites passed, including capture shutdown races, SQLite guarantees, replay response failures, and proxy behavior with a blocked shadow observer. The formatting check printed no files.
 
-```bash
-curl -fsS http://127.0.0.1:9090/healthz
-curl -fsS http://127.0.0.1:8080/health
-curl -fsS http://127.0.0.1:9090/metrics
-docker compose ps
+Focused checks also passed for the changed areas:
+
+```text
+go test ./internal/redaction -run 'TestMalformedJSONLookingBodyFailsClosedForAnyContentType|TestUnparseableJSONIsFullyMasked|TestNonJSONBodyIsUnchanged' -count=1
+go test -race ./internal/capture -count=1
+go test -race ./internal/storage -run '^TestConcurrentReadsAndWrites$' -count=1
+go test -race ./internal/proxy -run '^TestBlockedShadowDoesNotDelayLiveResponse$' -count=1
+go test ./internal/replay -count=1
 ```
 
-## Expected first-run problems (not yet seen, but likely)
+## Not Completed
 
-- `go.sum` is absent on purpose; `go mod tidy` creates it. The Dockerfile copies `go.sum`, so generate it before `docker build`.
-- `go.mod` pins `modernc.org/sqlite v1.34.5`. If that version does not resolve, choose the nearest released version and rerun `go mod tidy`.
-- Some struct and map literals in the Go files may not be in canonical `gofmt` alignment; `gofmt -l -w .` fixes that and CI checks it.
-- The code has never been through a compiler: expect possible compile errors, unused imports or type mismatches.
-- Several tests rely on timing (rate limiting, cancellation, timeouts, graceful shutdown, partial sampling bounds) and may need threshold adjustments on slow machines.
+`sh scripts/demo.sh` could not complete because its fixed listeners on `127.0.0.1:8080` and `127.0.0.1:9090` were already occupied. Those existing listeners were not stopped or modified. The demo's curl request consequently received HTTP 504. The script does not currently support alternate ports.
 
-## Unverified
+Docker image build succeeded. `docker compose up` and live container health checks were not run.
 
-- Compilation of every package, `go vet` and `gofmt` cleanliness.
-- All unit and integration tests, with and without `-race`.
-- Clean startup of `spookwire serve` and graceful shutdown on SIGINT/SIGTERM.
-- The two-server demo (`scripts/demo.sh`), including the `sed` extraction of the POST capture ID and the exact report contents.
-- Behaviour of `modernc.org/sqlite` with the DSN pragmas used (`busy_timeout`, `journal_mode(WAL)`, `foreign_keys`, `synchronous`), and BLOB/NULL handling of nil byte slices.
-- Docker image build, non-root runtime, volume permissions, the `wget` health check, and Compose networking via `host.docker.internal`.
-- GitHub Actions workflow syntax and behaviour.
-- Rendering of the README Mermaid diagram (it was copied verbatim from the specification).
-- Every example output in the README, which is hand-written.
-- Compatibility, performance and scalability: no measurements exist and none are claimed.
+## Shutdown Contract
 
-## What was checked without a toolchain
-
-Only manual review and the lightweight static checks listed in the delivery message (import usage and brace balance heuristics, ZIP extraction). These are not substitutes for the commands above.
+`capture.Pipeline.Close` closes submissions and drains queued events until its context is canceled. At the deadline it cancels in-flight work and returns without waiting indefinitely. Workers and observers must honor the context they receive to terminate promptly. Go cannot forcibly terminate an arbitrary goroutine; an uncooperative worker may finish after `Close` has returned.
