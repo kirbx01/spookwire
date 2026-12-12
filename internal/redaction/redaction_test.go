@@ -70,6 +70,35 @@ func TestJSONBodyRedactsFieldsInNestedArrays(t *testing.T) {
 	}
 }
 
+func TestJSONBodyRedactsCaseVariantsAndEmptyValues(t *testing.T) {
+	r := redaction.New(nil, []string{"password", "token"}, nil)
+	cases := []struct {
+		name string
+		body string
+	}{
+		{name: "empty string", body: `{"PASSWORD":"","keep":"ok"}`},
+		{name: "null", body: `{"Token":null,"keep":"ok"}`},
+		{name: "missing sensitive value", body: `{"password":,"keep":"ok"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := string(r.Body("application/json", []byte(tc.body)))
+			if tc.name == "missing sensitive value" {
+				if out != redaction.Mask {
+					t.Fatal("malformed sensitive field was not fully masked")
+				}
+				return
+			}
+			if strings.Contains(out, `"PASSWORD":""`) || strings.Contains(out, `"Token":null`) {
+				t.Fatal("sensitive field value was not masked")
+			}
+			if !strings.Contains(out, `"keep":"ok"`) {
+				t.Fatal("non-sensitive field was lost")
+			}
+		})
+	}
+}
+
 func TestUnparseableJSONIsFullyMasked(t *testing.T) {
 	r := redaction.New(nil, []string{"password"}, nil)
 	out := string(r.Body("application/json", []byte(`{"password":"hunter2"`)))
