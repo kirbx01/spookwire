@@ -53,6 +53,23 @@ func TestJSONBodyRedactsNestedFields(t *testing.T) {
 	}
 }
 
+func TestJSONBodyRedactsFieldsInNestedArrays(t *testing.T) {
+	r := redaction.New(nil, []string{"token"}, nil)
+	body := []byte(`[[{"token":"nested-array-secret","keep":"a"}], [{"keep":"b","token":"second-secret"}]]`)
+
+	out := string(r.Body("application/json", body))
+	for _, secret := range []string{"nested-array-secret", "second-secret"} {
+		if strings.Contains(out, secret) {
+			t.Fatal("redacted nested array output retained a sensitive value")
+		}
+	}
+	for _, keep := range []string{`"keep":"a"`, `"keep":"b"`} {
+		if !strings.Contains(out, keep) {
+			t.Fatalf("nested array output lost non-sensitive field %s", keep)
+		}
+	}
+}
+
 func TestUnparseableJSONIsFullyMasked(t *testing.T) {
 	r := redaction.New(nil, []string{"password"}, nil)
 	out := string(r.Body("application/json", []byte(`{"password":"hunter2"`)))
