@@ -3,8 +3,10 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,4 +130,64 @@ func TestSaveResultsRollsBackOnForeignKeyFailure(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("failed batch left %d partial results", len(got))
 	}
+}
+
+func TestConcurrentReadsAndWrites(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "concurrent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	const workers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				if worker%2 == 0 {
+					if _, err := store.SaveCapture(ctx, &Capture{RequestID: "concurrent", CapturedAt: time.Now(), Method: "GET", Host: "example.test", Path: "/read-write", RequestHeaders: http.Header{}, ResponseHeaders: http.Header{}}); err != nil {
+						errs <- err
+						return
+					}
+					continue
+				}
+				if _, err := store.ListCaptures(ctx, Filter{Path: "/read-write", Limit: 10}); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent storage operation failed: %v", err)
+	}
+	count, err := store.CountCaptures(ctx, Filter{Path: "/read-write"})
+	if err != nil || count != workers/2*20 {
+		t.Fatalf("capture count = %d, %v", count, err)
+	}
+}
+
+func TestClosedStorePropagatesOperationErrors(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "closed.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CountCaptures(context.Background(), Filter{}); err == nil {
+		t.Fatal("CountCaptures succeeded after the database was closed")
+	}
+	if _, err := store.SaveCapture(context.Background(), sampleForGuarantee()); err == nil {
+		t.Fatal("SaveCapture succeeded after the database was closed")
+	}
+}
+
+func sampleForGuarantee() *Capture {
+	return &Capture{RequestID: "closed", CapturedAt: time.Now(), Method: "GET", Host: "example.test", Path: "/closed", RequestHeaders: http.Header{}, ResponseHeaders: http.Header{}}
 }
