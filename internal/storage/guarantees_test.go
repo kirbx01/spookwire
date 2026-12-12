@@ -2,9 +2,13 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/kirbx01/spookwire/internal/compare"
 )
 
 func TestOpenEnablesWALMode(t *testing.T) {
@@ -40,5 +44,57 @@ func TestOpenEnablesAndEnforcesForeignKeys(t *testing.T) {
 
 	if _, err := store.SaveResult(context.Background(), &Result{RunID: 999, CaptureID: 1}); err == nil {
 		t.Fatal("result referencing a missing run was accepted")
+	}
+}
+
+func TestReplayResultsPersistAfterReopeningDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "replay-results.db")
+	ctx := context.Background()
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID, err := store.CreateRun(ctx, "replay", "http://candidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Result{
+		RunID:            runID,
+		CaptureID:        17,
+		Method:           "GET",
+		Path:             "/items",
+		BaselineStatus:   200,
+		CandidateStatus:  503,
+		BaselineLatency:  12 * time.Millisecond,
+		CandidateLatency: 25 * time.Millisecond,
+		Error:            "",
+		Diff: compare.Diff{Differences: []compare.Difference{{
+			Kind: compare.KindStatus, Change: compare.Changed, Baseline: "200", Candidate: "503", Semantic: true,
+		}}},
+		CreatedAt: time.Date(2026, time.December, 12, 10, 30, 0, 0, time.UTC),
+	}
+	if _, err := store.SaveResult(ctx, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	got, err := reopened.ListResults(ctx, runID)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("results after reopen = %d, %v", len(got), err)
+	}
+	if got[0].RunID != want.RunID || got[0].CaptureID != want.CaptureID || got[0].Method != want.Method || got[0].Path != want.Path || got[0].BaselineStatus != want.BaselineStatus || got[0].CandidateStatus != want.CandidateStatus || got[0].BaselineLatency != want.BaselineLatency || got[0].CandidateLatency != want.CandidateLatency || got[0].Error != want.Error || !got[0].CreatedAt.Equal(want.CreatedAt) {
+		t.Fatalf("reopened result metadata mismatch: got %+v", got[0])
+	}
+	wantDiff, _ := json.Marshal(want.Diff)
+	gotDiff, _ := json.Marshal(got[0].Diff)
+	if string(gotDiff) != string(wantDiff) {
+		t.Fatal("reopened result diff mismatch")
 	}
 }
