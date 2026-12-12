@@ -99,6 +99,21 @@ func TestJSONBodyRedactsCaseVariantsAndEmptyValues(t *testing.T) {
 	}
 }
 
+func TestJSONBodyRedactsMultipleSecretsInLargePayload(t *testing.T) {
+	r := redaction.New(nil, []string{"password", "token"}, nil)
+	body := []byte(`{"password":"first-large-secret","padding":"` + strings.Repeat("x", 2<<20) + `","TOKEN":"last-large-secret"}`)
+
+	out := string(r.Body("application/json", body))
+	for _, secret := range []string{"first-large-secret", "last-large-secret"} {
+		if strings.Contains(out, secret) {
+			t.Fatal("redacted large payload retained a sensitive value")
+		}
+	}
+	if !strings.Contains(out, `"padding":"`) || !strings.Contains(out, `"TOKEN":"[REDACTED]"`) {
+		t.Fatal("large payload was not preserved with its sensitive field redacted")
+	}
+}
+
 func TestUnparseableJSONIsFullyMasked(t *testing.T) {
 	r := redaction.New(nil, []string{"password"}, nil)
 	out := string(r.Body("application/json", []byte(`{"password":"hunter2"`)))
