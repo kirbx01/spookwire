@@ -486,6 +486,46 @@ func TestCloseDrainsQueuedEvents(t *testing.T) {
 	}
 }
 
+func TestConcurrentSubmissionsDuringCloseAreAccountedAndDrained(t *testing.T) {
+	store := openStore(t)
+	const submissions = 128
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 4, QueueSize: submissions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	start := make(chan struct{})
+	var producers sync.WaitGroup
+	for i := 0; i < submissions; i++ {
+		producers.Add(1)
+		go func() {
+			defer producers.Done()
+			<-start
+			p.Submit(event("/close-race"))
+		}()
+	}
+	closeResult := make(chan error, 1)
+	go func() {
+		<-start
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		closeResult <- p.Close(ctx)
+	}()
+	close(start)
+	producers.Wait()
+	if err := <-closeResult; err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	s := p.Stats()
+	if s.Received != submissions || s.Enqueued+s.Dropped+s.SampledOut != submissions {
+		t.Fatalf("submission accounting mismatch: %+v", s)
+	}
+	if s.Stored != s.Enqueued || s.QueueLength != 0 {
+		t.Fatalf("accepted submissions were not drained: %+v", s)
+	}
+}
+
 func TestRepeatedCloseIsIdempotent(t *testing.T) {
 	store := openStore(t)
 	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 4})
