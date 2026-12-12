@@ -98,3 +98,34 @@ func TestReplayResultsPersistAfterReopeningDatabase(t *testing.T) {
 		t.Fatal("reopened result diff mismatch")
 	}
 }
+
+func TestSaveResultsRollsBackOnForeignKeyFailure(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "rollback.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	runID, err := store.CreateRun(ctx, "replay", "http://candidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`CREATE TRIGGER reject_second_result BEFORE INSERT ON results WHEN NEW.capture_id = 2 BEGIN SELECT RAISE(ABORT, 'rejected result'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	results := []Result{
+		{CaptureID: 1, Method: "GET", Path: "/valid"},
+		{CaptureID: 2, Method: "GET", Path: "/rejected"},
+	}
+	if err := store.SaveResults(ctx, runID, results); err == nil {
+		t.Fatal("SaveResults accepted an invalid batch")
+	}
+	got, err := store.ListResults(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("failed batch left %d partial results", len(got))
+	}
+}
