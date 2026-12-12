@@ -97,10 +97,7 @@ func (r *Redactor) Body(contentType string, body []byte) []byte {
 	if jsonType || looksJSON(body) {
 		value, err := decode(body)
 		if err != nil {
-			if jsonType {
-				return []byte(Mask)
-			}
-			return body
+			return []byte(Mask)
 		}
 		if !r.redactValue(value) {
 			return body

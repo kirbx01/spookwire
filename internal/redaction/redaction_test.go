@@ -61,21 +61,15 @@ func TestUnparseableJSONIsFullyMasked(t *testing.T) {
 	}
 }
 
-func TestMalformedJSONLookingBodyLeaksWithNonJSONContentType(t *testing.T) {
+func TestMalformedJSONLookingBodyFailsClosedForAnyContentType(t *testing.T) {
 	r := redaction.New(nil, []string{"password"}, nil)
 	body := []byte(`{"password":"malformed-secret"`)
 
-	jsonOutput := string(r.Body("application/json", body))
-	if jsonOutput != redaction.Mask {
-		t.Fatal("malformed JSON content type was not fully masked")
-	}
-
-	plainOutput := string(r.Body("text/plain", body))
-	if plainOutput != string(body) {
-		t.Fatal("malformed JSON-looking text behavior changed")
-	}
-	if !strings.Contains(plainOutput, "malformed-secret") {
-		t.Fatal("expected to reproduce the malformed JSON-looking body leak")
+	for _, contentType := range []string{"application/json", "text/plain"} {
+		out := string(r.Body(contentType, body))
+		if out != redaction.Mask {
+			t.Fatalf("malformed JSON body with %s content type was not fully masked", contentType)
+		}
 	}
 
 	validOutput := string(r.Body("text/plain", []byte(`{"password":"valid-secret"}`)))
