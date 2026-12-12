@@ -23,6 +23,10 @@ type recordingSink struct {
 	events []capture.Event
 }
 
+type failingSink struct{}
+
+func (failingSink) Submit(capture.Event) bool { return false }
+
 func (s *recordingSink) Submit(ev capture.Event) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -330,6 +334,30 @@ func TestCaptureTruncationDoesNotAffectClient(t *testing.T) {
 	ev := events[0]
 	if len(ev.ResponseBody) != 32 || !ev.ResponseTruncated || len(ev.RequestBody) != 32 || !ev.RequestTruncated {
 		t.Fatalf("unexpected truncation: req=%d/%v resp=%d/%v", len(ev.RequestBody), ev.RequestTruncated, len(ev.ResponseBody), ev.ResponseTruncated)
+	}
+}
+
+func TestCaptureFailureDoesNotChangeLiveResponse(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Upstream", "preserved")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, "upstream-body")
+	}))
+	defer upstream.Close()
+	px := newProxyServer(t, upstream.URL, failingSink{}, nil)
+	defer px.Close()
+
+	resp, err := http.Get(px.URL + "/capture-failure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusAccepted || resp.Header.Get("X-Upstream") != "preserved" || string(body) != "upstream-body" {
+		t.Fatalf("live response changed after capture rejection: status=%d header=%q body=%q", resp.StatusCode, resp.Header.Get("X-Upstream"), body)
 	}
 }
 
