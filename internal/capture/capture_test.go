@@ -2,6 +2,7 @@ package capture_test
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"path/filepath"
@@ -347,6 +348,43 @@ func TestCloseTimeoutCancelsBlockedWorker(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close did not return")
+	}
+}
+
+type contextAwareShadow struct {
+	entered  chan struct{}
+	canceled chan struct{}
+}
+
+func (s *contextAwareShadow) Observe(ctx context.Context, c storage.Capture) error {
+	close(s.entered)
+	<-ctx.Done()
+	close(s.canceled)
+	return ctx.Err()
+}
+
+func TestCloseDeadlinePropagatesCancellationToWorker(t *testing.T) {
+	store := openStore(t)
+	shadow := &contextAwareShadow{entered: make(chan struct{}), canceled: make(chan struct{})}
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 1, Shadow: shadow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	if !p.Submit(event("/cancel")) {
+		t.Fatal("submission rejected")
+	}
+	<-shadow.entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := p.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close error = %v, want deadline exceeded", err)
+	}
+	select {
+	case <-shadow.canceled:
+	case <-time.After(time.Second):
+		t.Fatal("worker context was not canceled")
 	}
 }
 
