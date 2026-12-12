@@ -188,6 +188,28 @@ func TestClosedStorePropagatesOperationErrors(t *testing.T) {
 	}
 }
 
+func TestSaveCapturePropagatesInsertFailureWithoutAssigningID(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "capture-insert-failure.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.db.Exec(`CREATE TRIGGER reject_capture BEFORE INSERT ON captures BEGIN SELECT RAISE(ABORT, 'rejected capture'); END`); err != nil {
+		t.Fatal(err)
+	}
+	capture := &Capture{RequestID: "failed", CapturedAt: time.Now(), Method: "GET", Host: "example.test", Path: "/rejected", RequestHeaders: http.Header{}, ResponseHeaders: http.Header{}}
+	if _, err := store.SaveCapture(context.Background(), capture); err == nil {
+		t.Fatal("SaveCapture accepted a rejected insert")
+	}
+	if capture.ID != 0 {
+		t.Fatal("failed insertion assigned an ID")
+	}
+	count, err := store.CountCaptures(context.Background(), Filter{})
+	if err != nil || count != 0 {
+		t.Fatalf("capture count after failed insert = %d, %v", count, err)
+	}
+}
+
 func sampleForGuarantee() *Capture {
 	return &Capture{RequestID: "closed", CapturedAt: time.Now(), Method: "GET", Host: "example.test", Path: "/closed", RequestHeaders: http.Header{}, ResponseHeaders: http.Header{}}
 }
