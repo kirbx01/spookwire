@@ -1,6 +1,6 @@
 VERSION ?= dev
 
-.PHONY: build test race vet fmt check demo docker clean verify
+.PHONY: build test race vet fmt fmt-check check demo docker clean verify
 
 build:
 	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/spookwire ./cmd/spookwire
@@ -15,9 +15,12 @@ vet:
 	go vet ./...
 
 fmt:
-	gofmt -l -w .
+	gofmt -w .
 
-check: vet build test race
+fmt-check:
+	@test -z "$$(gofmt -l .)" || (gofmt -l .; exit 1)
+
+check: fmt-check vet build test race
 
 demo:
 	sh scripts/demo.sh
