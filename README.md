@@ -1,6 +1,6 @@
 # spookwire
 
-> **Validation:** `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./...`, `gofmt -l .`, and the Docker image build pass on the current checkout. The demo script uses fixed ports and could not run in the last validation because ports 8080 and 9090 were already occupied. Output samples in this README are hand-written illustrations, not captured runs.
+> **Validation:** `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./...`, `gofmt -l .`, and the Docker image build pass on the current checkout. Output samples in this README are hand-written illustrations, not captured runs.
 
 spookwire is a developer tool that sits between an API client and an upstream HTTP server. It captures traffic, stores it in SQLite, replays it against another version of the API and reports behavioural regressions.
 
@@ -280,12 +280,12 @@ The image is a multi-stage build that produces a static binary and runs as a non
 
 ## Current limitations and future improvements
 
-- Not compiled or run in the environment where it was written; see VALIDATION.md.
 - Redacted request bodies are replayed as stored, so requests whose bodies contained redacted secrets will not behave like the originals.
 - Only JSON bodies get structural comparison; other bodies compare byte for byte.
 - No WebSocket or streaming-body capture; large bodies are truncated and truncated bodies are not compared.
 - Request replay ordering and session state (login flows, dependent requests) are not modelled.
 - Shadow mode samples are processed per event with no batching; `spookwire report` for a shadow run is only finalised on clean shutdown.
+- The documented demo uses fixed local ports and may conflict with listeners already in use.
 - Ideas: Prometheus exposition format, body retention policies, per-endpoint ignore rules, HAR import/export, TLS upstream client certificates.
 
 ### Request lifecycle
