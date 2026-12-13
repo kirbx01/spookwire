@@ -577,3 +577,17 @@ func TestShadowFailureDoesNotStopFollowingCaptures(t *testing.T) {
 		t.Fatalf("captures=%d err=%v", len(captures), err)
 	}
 }
+
+func TestCloseBeforeStartIsSafe(t *testing.T) {
+	store := openStore(t)
+	p, err := capture.New(capture.Options{Store: store, SampleRate: 1, Workers: 1, QueueSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeWithin(t, p, time.Second)
+	if p.Submit(event("late")) {
+		t.Fatal("submission succeeded after close")
+	}
+	p.Start()
+	closeWithin(t, p, time.Second)
+}
