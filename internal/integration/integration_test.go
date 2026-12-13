@@ -366,3 +366,87 @@ func TestStoredCapturesSurviveReopenAndReplay(t *testing.T) {
 		t.Fatalf("unexpected report: %+v", built.Summary)
 	}
 }
+
+// TestProxyPreservesLiveTrafficWhenShadowFails verifies that a shadow
+// processing failure cannot change the original upstream response or prevent
+// the redacted capture from reaching SQLite.
+type failingShadowIntegration struct{}
+
+func (failingShadowIntegration) Observe(context.Context, storage.Capture) error {
+	return fmt.Errorf("shadow unavailable")
+}
+
+func TestProxyPreservesLiveTrafficWhenShadowFails(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Upstream", "preserved")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"source":"original"}`)
+	}))
+	defer upstream.Close()
+
+	store, err := storage.Open(filepath.Join(t.TempDir(), "proxy-failure.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	pipeline, err := capture.New(capture.Options{
+		Store: store, Redactor: redaction.Default(), SampleRate: 1,
+		Workers: 1, QueueSize: 8, Shadow: failingShadowIntegration{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipeline.Start()
+
+	u, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := proxy.New(proxy.Options{
+		Upstream: u, Sink: pipeline, MaxRequestBytes: 1 << 20,
+		MaxCaptureBytes: 1 << 20, UpstreamTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(h)
+	defer server.Close()
+
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/orders?token=secret-query", strings.NewReader(`{"password":"secret-body"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer secret-header")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusAccepted || resp.Header.Get("X-Upstream") != "preserved" || string(body) != `{"source":"original"}` {
+		t.Fatalf("live response changed: status=%d header=%q body=%q", resp.StatusCode, resp.Header.Get("X-Upstream"), body)
+	}
+
+	closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := pipeline.Close(closeCtx); err != nil {
+		t.Fatal(err)
+	}
+	stats := pipeline.Stats()
+	if stats.Stored != 1 || stats.ShadowErrors != 1 {
+		t.Fatalf("unexpected capture/shadow stats: %+v", stats)
+	}
+	captures, err := store.ListCaptures(context.Background(), storage.Filter{Bodies: true})
+	if err != nil || len(captures) != 1 {
+		t.Fatalf("captures=%d err=%v", len(captures), err)
+	}
+	dump := string(captures[0].RequestBody) + captures[0].Query + strings.Join(captures[0].RequestHeaders.Values("Authorization"), "")
+	for _, secret := range []string{"secret-query", "secret-body", "secret-header"} {
+		if strings.Contains(dump, secret) {
+			t.Fatalf("captured data contains secret %q", secret)
+		}
+	}
+}
