@@ -303,6 +303,48 @@ func TestRequestBodyLimit(t *testing.T) {
 	}
 }
 
+func TestRequestBodyLimitBoundary(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+	}))
+	defer upstream.Close()
+	u, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := proxy.New(proxy.Options{
+		Upstream: u, Sink: &recordingSink{}, MaxRequestBytes: 8,
+		MaxCaptureBytes: 8, UpstreamTimeout: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(h)
+	defer server.Close()
+
+	resp, err := http.Post(server.URL, "application/octet-stream", strings.NewReader("12345678"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("exact boundary status=%d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(server.URL, "application/octet-stream", strings.NewReader("123456789"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over-limit status=%d", resp.StatusCode)
+	}
+}
+
 func TestStreamingRequestBodyLimit(t *testing.T) {
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
