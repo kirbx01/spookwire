@@ -171,7 +171,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer drainCancel()
 	if err := pipeline.Close(drainCtx); err != nil {
-		fmt.Fprintln(stderr, "spookwire:", err)
+		fmt.Fprintln(stderr, "spookwire: capture pipeline shutdown:", err)
 	}
 
 	if agg != nil {
