@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -93,6 +94,7 @@ func New(opts Options) (*Replayer, error) {
 	}
 	transport := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		MaxIdleConns:        opts.Concurrency * 2,
 		MaxIdleConnsPerHost: opts.Concurrency,
 		IdleConnTimeout:     60 * time.Second,
