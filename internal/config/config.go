@@ -251,6 +251,9 @@ func (c Config) Validate() error {
 	if err := validateTCPAddress("admin", c.Admin); err != nil {
 		errs = append(errs, err)
 	}
+	if c.Listen == c.Admin {
+		errs = append(errs, errors.New("listen and admin addresses must be different"))
+	}
 	if math.IsNaN(c.SampleRate) || math.IsInf(c.SampleRate, 0) || c.SampleRate < 0 || c.SampleRate > 1 {
 		errs = append(errs, errors.New("sample rate must be between 0 and 1"))
 	}

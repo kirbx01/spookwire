@@ -191,3 +191,11 @@ func TestValidateRejectsInvalidEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateRejectsDuplicateListenAddresses(t *testing.T) {
+	cfg := config.Default()
+	cfg.Admin = cfg.Listen
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected duplicate listen/admin address validation error")
+	}
+}
