@@ -27,17 +27,17 @@ Differences are classified so that noise does not drown signal: key order and wh
 
 ```mermaid
 flowchart TD
-    A[API Client] --> B[spookwire Proxy]
-    B --> C[Production API]
-    B --> D[Traffic Capture]
-    D --> E[Redaction and Sampling]
-    E --> F[Bounded Worker Pool]
-    F --> G[Shadow API]
-    C --> H[Response Comparator]
+    A["API Client"] --> B["Spookwire Proxy"]
+    B --> C["Original Upstream"]
+    B --> D["Traffic Capture"]
+    D --> E["Redaction and Sampling"]
+    E --> F["Bounded Worker Pool"]
+    F --> G["Shadow Upstream"]
+    C --> H["Response Comparator"]
     G --> H
-    H --> I[Regression Engine]
-    I --> J[(SQLite Reports)]
-    I --> K[Metrics API]
+    H --> I["Regression Engine"]
+    I --> J["SQLite Reports"]
+    I --> K["Metrics API"]
 ```
 
 How each box maps to code:
@@ -320,22 +320,20 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    API[HTTP client] --> Proxy[internal/proxy]
-    Proxy --> Original[Original upstream]
-    Proxy --> Capture[internal/capture]
-    Capture --> Redaction[internal/redaction]
-    Redaction --> SQLite[(internal/storage SQLite)]
-    SQLite --> Replay[internal/replay]
-    Replay --> Shadow[Shadow upstream]
-    Replay --> Compare[internal/compare]
+    API["HTTP Client"] --> Proxy["internal/proxy"]
+    Proxy --> Original["Original Upstream"]
+    Proxy --> Capture["internal/capture"]
+    Capture --> Redaction["internal/redaction"]
+    Redaction --> SQLite["internal/storage: SQLite"]
+    SQLite --> Replay["internal/replay"]
+    Replay --> Shadow["Shadow Upstream"]
+    Replay --> Compare["internal/compare"]
     Capture --> Compare
-    Compare --> Results[internal/report]
-    Results --> Storage[Persisted runs and reports]
-    Storage --> CLI[CLI report commands]
+    Compare --> Results["internal/report"]
+    Results --> Storage["Persisted Runs and Reports"]
+    Storage --> CLI["CLI Report Commands"]
 ```
 
-## Contributing
+## License
 
-Contributions should preserve the existing package boundaries and add focused tests for behavior changes. Run `make fmt-check`, `make test`, `make race`, `make vet`, and `make build` before submitting changes. Docker and integration smoke tests are also recommended when network or proxy behavior changes.
-
-No license file is present in this checkout, so this README does not grant or claim a project license.
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
