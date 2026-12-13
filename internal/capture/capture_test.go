@@ -540,3 +540,40 @@ func TestRepeatedCloseIsIdempotent(t *testing.T) {
 		t.Fatalf("second close failed: %v", err)
 	}
 }
+
+type alternatingShadow struct {
+	calls int
+}
+
+func (s *alternatingShadow) Observe(context.Context, storage.Capture) error {
+	s.calls++
+	if s.calls == 1 {
+		return errors.New("first shadow unavailable")
+	}
+	return nil
+}
+
+func TestShadowFailureDoesNotStopFollowingCaptures(t *testing.T) {
+	store := openStore(t)
+	shadow := &alternatingShadow{}
+	p, err := capture.New(capture.Options{
+		Store: store, SampleRate: 1, Workers: 1, QueueSize: 8, Shadow: shadow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	if !p.Submit(event("one")) || !p.Submit(event("two")) {
+		t.Fatal("capture submission failed")
+	}
+	closeWithin(t, p, time.Second)
+
+	stats := p.Stats()
+	if stats.Stored != 2 || stats.ShadowObserved != 2 || stats.ShadowErrors != 1 {
+		t.Fatalf("unexpected stats after shadow failure: %+v", stats)
+	}
+	captures, err := store.ListCaptures(context.Background(), storage.Filter{})
+	if err != nil || len(captures) != 2 {
+		t.Fatalf("captures=%d err=%v", len(captures), err)
+	}
+}
