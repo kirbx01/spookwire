@@ -267,3 +267,102 @@ func TestCaptureShadowAndReplayEndToEnd(t *testing.T) {
 		t.Fatalf("replaying against the baseline itself must be clean: %+v", cleanReport.Summary)
 	}
 }
+
+// TestStoredCapturesSurviveReopenAndReplay verifies that a capture can be
+// persisted, redacted, reopened from SQLite, replayed, and reported without
+// relying on in-memory state shared between components.
+func TestStoredCapturesSurviveReopenAndReplay(t *testing.T) {
+	baseline := httptest.NewServer(api("v1"))
+	defer baseline.Close()
+	candidate := httptest.NewServer(api("v2"))
+	defer candidate.Close()
+
+	dbPath := filepath.Join(t.TempDir(), "reopen.db")
+	store, err := storage.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	redactor := redaction.Default()
+	capturePipeline, err := capture.New(capture.Options{
+		Store: store, Redactor: redactor, SampleRate: 1, Workers: 1, QueueSize: 8,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capturePipeline.Start()
+
+	upstream, err := url.Parse(baseline.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyHandler, err := proxy.New(proxy.Options{
+		Upstream: upstream, Sink: capturePipeline,
+		MaxRequestBytes: 1 << 20, MaxCaptureBytes: 1 << 20,
+		UpstreamTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyServer := httptest.NewServer(proxyHandler)
+	resp, err := http.Post(proxyServer.URL+"/orders", "application/json", strings.NewReader(`{"password":"persisted-secret"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	proxyServer.Close()
+
+	closeCtx, closeCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer closeCancel()
+	if err := capturePipeline.Close(closeCtx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = storage.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	captures, err := store.ListCaptures(ctx, storage.Filter{Bodies: true})
+	if err != nil || len(captures) != 1 {
+		t.Fatalf("reopened captures = %d, %v", len(captures), err)
+	}
+	if strings.Contains(string(captures[0].RequestBody), "persisted-secret") {
+		t.Fatal("secret survived the capture-to-storage redaction path")
+	}
+
+	replayer, err := replay.New(replay.Options{
+		Target: candidate.URL, Concurrency: 1, Timeout: 2 * time.Second, AllowUnsafe: true,
+		Compare: compare.Options{CompareHeaders: []string{"Content-Type"}}, Redactor: redactor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replayer.Close()
+	outcome := replayer.Run(ctx, captures, nil)
+	if len(outcome.Results) != 1 || outcome.Results[0].Error != "" {
+		t.Fatalf("unexpected replay outcome: %+v", outcome)
+	}
+
+	reportRunID, err := store.CreateRun(ctx, "replay", candidate.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveResults(ctx, reportRunID, outcome.Results); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := store.ListResults(ctx, reportRunID)
+	if err != nil || len(persisted) != 1 {
+		t.Fatalf("persisted replay results = %d, %v", len(persisted), err)
+	}
+	built := report.Build(report.Meta{Kind: "replay", Target: candidate.URL, RunID: reportRunID}, outcome.Results, outcome.Skipped)
+	if built.Summary.Total != 1 {
+		t.Fatalf("unexpected report: %+v", built.Summary)
+	}
+}
