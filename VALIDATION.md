@@ -34,3 +34,19 @@ Docker image build succeeded. `docker compose up` and live container health chec
 ## Shutdown Contract
 
 `capture.Pipeline.Close` closes submissions and drains queued events until its context is canceled. At the deadline it cancels in-flight work and returns without waiting indefinitely. Workers and observers must honor the context they receive to terminate promptly. Go cannot forcibly terminate an arbitrary goroutine; an uncooperative worker may finish after `Close` has returned.
+
+## Final release verification
+
+The final checkout passed:
+
+```text
+gofmt -l .
+go test ./...
+go test -race ./...
+go vet ./...
+go build ./...
+docker build -t spookwire:final-check .
+CLI help and version smoke checks
+```
+
+The Docker image built successfully. CLI help and version smoke checks passed against the source checkout.
