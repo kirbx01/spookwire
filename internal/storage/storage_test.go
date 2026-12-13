@@ -235,3 +235,46 @@ func TestRunsAndResults(t *testing.T) {
 		t.Fatalf("got %v, want ErrNotFound", err)
 	}
 }
+
+func TestReopenKeepsCapturesRunsAndResults(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "relations.db")
+	ctx := context.Background()
+
+	s, err := storage.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := storage.Capture{RequestID: "persisted-run", CapturedAt: time.Now(), Method: "GET", Host: "api.test", Path: "/health", Status: 200, ResponseHeaders: http.Header{}, ResponseBody: []byte(`{}`), Latency: time.Millisecond}
+	id, err := s.SaveCapture(ctx, &capture)
+	if err != nil || id < 1 {
+		t.Fatalf("save capture id=%d err=%v", id, err)
+	}
+	runID, err := s.CreateRun(ctx, "replay", "http://candidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveResults(ctx, runID, []storage.Result{{RunID: runID, CaptureID: id, Method: "GET", Path: "/health", BaselineStatus: 200, CandidateStatus: 200}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = storage.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	captures, err := s.ListCaptures(ctx, storage.Filter{})
+	if err != nil || len(captures) != 1 {
+		t.Fatalf("captures=%d err=%v", len(captures), err)
+	}
+	runs, err := s.ListRuns(ctx, 100)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%d err=%v", len(runs), err)
+	}
+	results, err := s.ListResults(ctx, runID)
+	if err != nil || len(results) != 1 {
+		t.Fatalf("results=%d err=%v", len(results), err)
+	}
+}
