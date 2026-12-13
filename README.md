@@ -153,30 +153,30 @@ Every setting can be given as a flag or as an environment variable; flags win.
 
 | Flag | Environment variable | Default | Meaning |
 |---|---|---|---|
-| `--listen` | `spookwire_LISTEN` | `127.0.0.1:8080` | proxy listen address |
-| `--admin` | `spookwire_ADMIN` | `127.0.0.1:9090` | admin listener (`/healthz`, `/metrics`) |
-| `--upstream` | `spookwire_UPSTREAM` | required | upstream base URL |
-| `--shadow` | `spookwire_SHADOW` | empty | shadow base URL; enables live comparison |
-| `--shadow-header` | `spookwire_SHADOW_HEADERS` | empty | headers for the shadow, `Name: value`; env uses `;` as separator |
-| `--shadow-allow-unsafe` | `spookwire_SHADOW_ALLOW_UNSAFE` | `false` | also send mutating methods to the shadow |
-| `--db` | `spookwire_DB` | `spookwire.db` | SQLite file |
-| `--workers` | `spookwire_WORKERS` | `4` | capture/shadow workers |
-| `--queue-size` | `spookwire_QUEUE_SIZE` | `1024` | queue capacity; overflow drops new events |
-| `--sample-rate` | `spookwire_SAMPLE_RATE` | `1` | fraction of requests captured |
-| `--max-request-bytes` | `spookwire_MAX_REQUEST_BYTES` | `10485760` | larger request bodies get 413 |
-| `--max-capture-bytes` | `spookwire_MAX_CAPTURE_BYTES` | `1048576` | bytes stored per body; excess is truncated |
-| `--read-timeout` | `spookwire_READ_TIMEOUT` | `30s` | client read timeout |
-| `--write-timeout` | `spookwire_WRITE_TIMEOUT` | `60s` | client write timeout |
-| `--upstream-timeout` | `spookwire_UPSTREAM_TIMEOUT` | `30s` | total budget per proxied request (504 when exceeded) |
-| `--shadow-timeout` | `spookwire_SHADOW_TIMEOUT` | `10s` | timeout per shadow request |
-| `--shutdown-timeout` | `spookwire_SHUTDOWN_TIMEOUT` | `15s` | graceful shutdown and queue drain budget |
-| `--redact-header` | `spookwire_REDACT_HEADERS` | Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-Api-Key, X-Auth-Token | headers masked |
-| `--redact-field` | `spookwire_REDACT_FIELDS` | password, passwd, secret, token, access_token, refresh_token, id_token, api_key, apikey, client_secret, authorization | JSON/form fields masked |
-| `--redact-query` | `spookwire_REDACT_QUERY` | token, access_token, api_key, apikey, key, signature, password | query parameters masked |
-| `--ignore-path` | `spookwire_IGNORE_PATHS` | empty | JSON paths ignored in comparison |
-| `--compare-header` | `spookwire_COMPARE_HEADERS` | `Content-Type` | response headers compared |
-| `--latency-ratio` | `spookwire_LATENCY_RATIO` | `2` | candidate/baseline ratio that flags a regression; `0` disables |
-| `--latency-floor` | `spookwire_LATENCY_FLOOR` | `50ms` | minimum absolute slowdown to flag |
+| `--listen` | `SPOOKWIRE_LISTEN` | `127.0.0.1:8080` | proxy listen address |
+| `--admin` | `SPOOKWIRE_ADMIN` | `127.0.0.1:9090` | admin listener (`/healthz`, `/metrics`) |
+| `--upstream` | `SPOOKWIRE_UPSTREAM` | required | upstream base URL |
+| `--shadow` | `SPOOKWIRE_SHADOW` | empty | shadow base URL; enables live comparison |
+| `--shadow-header` | `SPOOKWIRE_SHADOW_HEADERS` | empty | headers for the shadow, `Name: value`; env uses `;` as separator |
+| `--shadow-allow-unsafe` | `SPOOKWIRE_SHADOW_ALLOW_UNSAFE` | `false` | also send mutating methods to the shadow |
+| `--db` | `SPOOKWIRE_DB` | `spookwire.db` | SQLite file |
+| `--workers` | `SPOOKWIRE_WORKERS` | `4` | capture/shadow workers |
+| `--queue-size` | `SPOOKWIRE_QUEUE_SIZE` | `1024` | queue capacity; overflow drops new events |
+| `--sample-rate` | `SPOOKWIRE_SAMPLE_RATE` | `1` | fraction of requests captured |
+| `--max-request-bytes` | `SPOOKWIRE_MAX_REQUEST_BYTES` | `10485760` | larger request bodies get 413 |
+| `--max-capture-bytes` | `SPOOKWIRE_MAX_CAPTURE_BYTES` | `1048576` | bytes stored per body; excess is truncated |
+| `--read-timeout` | `SPOOKWIRE_READ_TIMEOUT` | `30s` | client read timeout |
+| `--write-timeout` | `SPOOKWIRE_WRITE_TIMEOUT` | `60s` | client write timeout |
+| `--upstream-timeout` | `SPOOKWIRE_UPSTREAM_TIMEOUT` | `30s` | total budget per proxied request (504 when exceeded) |
+| `--shadow-timeout` | `SPOOKWIRE_SHADOW_TIMEOUT` | `10s` | timeout per shadow request |
+| `--shutdown-timeout` | `SPOOKWIRE_SHUTDOWN_TIMEOUT` | `15s` | graceful shutdown and queue drain budget |
+| `--redact-header` | `SPOOKWIRE_REDACT_HEADERS` | Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-Api-Key, X-Auth-Token | headers masked |
+| `--redact-field` | `SPOOKWIRE_REDACT_FIELDS` | password, passwd, secret, token, access_token, refresh_token, id_token, api_key, apikey, client_secret, authorization | JSON/form fields masked |
+| `--redact-query` | `SPOOKWIRE_REDACT_QUERY` | token, access_token, api_key, apikey, key, signature, password | query parameters masked |
+| `--ignore-path` | `SPOOKWIRE_IGNORE_PATHS` | empty | JSON paths ignored in comparison |
+| `--compare-header` | `SPOOKWIRE_COMPARE_HEADERS` | `Content-Type` | response headers compared |
+| `--latency-ratio` | `SPOOKWIRE_LATENCY_RATIO` | `2` | candidate/baseline ratio that flags a regression; `0` disables |
+| `--latency-floor` | `SPOOKWIRE_LATENCY_FLOOR` | `50ms` | minimum absolute slowdown to flag |
 
 Replay-only flags: `--target`, `--method`, `--path`, `--status`, `--since`, `--limit`, `--concurrency`, `--rate`, `--timeout`, `--max-response-bytes`, `--allow-unsafe`, `--header`, `--out`, `--json`, `--fail-on-regression`, `--quiet`.
 
@@ -260,7 +260,7 @@ Coverage by area: HTTP forwarding, concurrent traffic, timeouts, body limits, tr
 
 ```bash
 go mod tidy
-export spookwire_UPSTREAM=http://host.docker.internal:9001
+export SPOOKWIRE_UPSTREAM=http://host.docker.internal:9001
 docker compose up --build
 ```
 
@@ -287,4 +287,55 @@ The image is a multi-stage build that produces a static binary and runs as a non
 - Request replay ordering and session state (login flows, dependent requests) are not modelled.
 - Shadow mode samples are processed per event with no batching; `spookwire report` for a shadow run is only finalised on clean shutdown.
 - Ideas: Prometheus exposition format, body retention policies, per-endpoint ignore rules, HAR import/export, TLS upstream client certificates.
-# spookwire
+
+### Request lifecycle
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant P as Spookwire proxy
+    participant U as Original upstream
+    participant W as Capture worker
+    participant R as Redactor
+    participant S as SQLite
+    participant H as Shadow upstream
+    participant X as Comparator
+
+    C->>P: HTTP request
+    P->>U: Forward original request
+    U-->>P: Original status, headers, body
+    P-->>C: Preserve original response
+    P->>W: Submit capture event asynchronously
+    W->>R: Redact headers, query, and body
+    R->>S: Persist redacted capture
+    opt Shadow enabled
+        W->>H: Replay redacted safe request
+        H-->>X: Candidate response
+        S-->>X: Baseline capture
+        X->>S: Persist comparison result
+    end
+```
+
+### Component data flow
+
+```mermaid
+flowchart LR
+    API[HTTP client] --> Proxy[internal/proxy]
+    Proxy --> Original[Original upstream]
+    Proxy --> Capture[internal/capture]
+    Capture --> Redaction[internal/redaction]
+    Redaction --> SQLite[(internal/storage SQLite)]
+    SQLite --> Replay[internal/replay]
+    Replay --> Shadow[Shadow upstream]
+    Replay --> Compare[internal/compare]
+    Capture --> Compare
+    Compare --> Results[internal/report]
+    Results --> Storage[Persisted runs and reports]
+    Storage --> CLI[CLI report commands]
+```
+
+## Contributing
+
+Contributions should preserve the existing package boundaries and add focused tests for behavior changes. Run `make fmt-check`, `make test`, `make race`, `make vet`, and `make build` before submitting changes. Docker and integration smoke tests are also recommended when network or proxy behavior changes.
+
+No license file is present in this checkout, so this README does not grant or claim a project license.
