@@ -442,3 +442,49 @@ func TestNewRejectsInvalidTarget(t *testing.T) {
 		t.Fatal("expected error for negative rate")
 	}
 }
+
+func TestReplayOutcomeMatrixBuildsReport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/match":
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Version", "candidate")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, `{"id":1,"name":"ada"}`)
+		case "/status":
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"id":1,"name":"ada"}`)
+		case "/body":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, `{"id":1,"name":"grace"}`)
+		case "/timeout":
+			time.Sleep(200 * time.Millisecond)
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	defer server.Close()
+
+	r := newReplayer(t, server.URL, func(o *replay.Options) {
+		o.Timeout = 30 * time.Millisecond
+		o.Concurrency = 2
+		o.Compare = compare.Options{CompareHeaders: []string{"Content-Type", "X-Version"}}
+	})
+	captures := []storage.Capture{
+		baseline(1, "GET", "/match", 200, `{"id":1,"name":"ada"}`),
+		baseline(2, "GET", "/status", 200, `{"id":1,"name":"ada"}`),
+		baseline(3, "GET", "/body", 200, `{"id":1,"name":"ada"}`),
+		baseline(4, "GET", "/timeout", 200, `{}`),
+		baseline(5, "GET", "/unreachable", 200, `{}`),
+	}
+	outcome := r.Run(context.Background(), captures, nil)
+	if len(outcome.Results) != len(captures) {
+		t.Fatalf("results=%d want=%d", len(outcome.Results), len(captures))
+	}
+	rep := report.Build(report.Meta{Kind: "replay", Target: server.URL}, outcome.Results, outcome.Skipped)
+	if rep.Summary.Total != len(captures) || !rep.HasRegressions() {
+		t.Fatalf("unexpected outcome report: %+v", rep.Summary)
+	}
+}
