@@ -106,11 +106,17 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 
 	proxyLn, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer closeCancel()
+		_ = pipeline.Close(closeCtx)
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
 	}
 	adminLn, err := net.Listen("tcp", cfg.Admin)
 	if err != nil {
 		proxyLn.Close()
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer closeCancel()
+		_ = pipeline.Close(closeCtx)
 		return fmt.Errorf("listen on %s: %w", cfg.Admin, err)
 	}
 
