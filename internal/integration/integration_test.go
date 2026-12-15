@@ -340,6 +340,12 @@ func TestStoredCapturesSurviveReopenAndReplay(t *testing.T) {
 	replayer, err := replay.New(replay.Options{
 		Target: candidate.URL, Concurrency: 1, Timeout: 2 * time.Second, AllowUnsafe: true,
 		Compare: compare.Options{CompareHeaders: []string{"Content-Type"}}, Redactor: redactor,
+		SecretLookup: func(name string) (string, bool) {
+			if name == "PASSWORD" {
+				return "persisted-secret", true
+			}
+			return "", false
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
