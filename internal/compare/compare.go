@@ -76,7 +76,7 @@ func (d Diff) StatusMismatch() bool {
 }
 
 func (d Diff) ResponseDiff() bool {
-	return d.has(KindHeader) || d.has(KindBody)
+	return d.has(KindHeader) || d.has(KindBody) || d.has(KindError)
 }
 
 func (d Diff) Semantic() bool {
