@@ -199,3 +199,12 @@ func TestValidateRejectsDuplicateListenAddresses(t *testing.T) {
 		t.Fatal("expected duplicate listen/admin address validation error")
 	}
 }
+
+func TestValidateAcceptsDynamicPortZero(t *testing.T) {
+	cfg := config.Default()
+	cfg.Listen = "127.0.0.1:0"
+	cfg.Admin = "127.0.0.2:0"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("port 0 should be valid: %v", err)
+	}
+}
