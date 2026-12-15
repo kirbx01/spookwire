@@ -50,3 +50,7 @@ CLI help and version smoke checks
 ```
 
 The Docker image built successfully. CLI help and version smoke checks passed against the source checkout.
+
+## Day 4 verification summary
+
+The implementation now verifies configurable listener addresses and port `0`, bounded capture truncation, secret placeholders with runtime environment resolution, structural JSON comparison, incremental HTTP streaming, and explicit rejection of WebSocket upgrades. WebSocket frame forwarding is not implemented or claimed.
