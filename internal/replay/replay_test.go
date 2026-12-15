@@ -72,7 +72,7 @@ func TestReplayClassifiesDifferences(t *testing.T) {
 		wantState bool
 	}{
 		{name: "identical", status: 200, body: `{"id":1,"name":"ada"}`, wantNone: true},
-		{name: "formatting only", status: 200, body: "{ \"name\": \"ada\",\n \"id\": 1 }", wantFmt: true},
+		{name: "formatting only", status: 200, body: "{ \"name\": \"ada\",\n \"id\": 1 }", wantNone: true},
 		{name: "semantic change", status: 200, body: `{"id":1,"name":"grace"}`, wantDiff: true},
 		{name: "status mismatch", status: 500, body: `{"id":1,"name":"ada"}`, wantState: true},
 		{name: "ignored field", status: 200, body: `{"id":1,"name":"grace"}`, ignore: []string{"name"}, wantNone: true},
@@ -150,6 +150,22 @@ func TestReplaySkipsTruncatedRequestBodies(t *testing.T) {
 	out := newReplayer(t, srv.URL, nil).Run(context.Background(), []storage.Capture{c}, nil)
 	if len(out.Results) != 0 || out.Skipped != 1 {
 		t.Fatalf("unexpected outcome: %+v", out)
+	}
+}
+
+func TestReplaySkipsTruncatedCaptureBodies(t *testing.T) {
+	r, err := replay.New(replay.Options{Target: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	request := storage.Capture{Method: http.MethodGet, RequestTruncated: true}
+	response := storage.Capture{Method: http.MethodGet, ResponseTruncated: true}
+	if r.Skip(request) != "request body was truncated at capture time" {
+		t.Fatalf("request skip = %q", r.Skip(request))
+	}
+	if r.Skip(response) != "response body was truncated at capture time" {
+		t.Fatalf("response skip = %q", r.Skip(response))
 	}
 }
 

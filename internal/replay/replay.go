@@ -133,6 +133,9 @@ func (r *Replayer) Skip(c storage.Capture) string {
 	if c.RequestTruncated {
 		return "request body was truncated at capture time"
 	}
+	if c.ResponseTruncated {
+		return "response body was truncated at capture time"
+	}
 	return ""
 }
 
