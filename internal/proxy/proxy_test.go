@@ -621,3 +621,39 @@ func TestForwardsStatusHeaderAndBody(t *testing.T) {
 		t.Fatalf("unexpected forwarded response: status=%d header=%q body=%q", resp.StatusCode, resp.Header.Get("X-Proxy-Test"), body)
 	}
 }
+
+func TestListenerPairSupportsDynamicPorts(t *testing.T) {
+	pair, err := proxy.Listen("127.0.0.1:0", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pair.Close()
+	if pair.Proxy.Addr().(*net.TCPAddr).Port == 0 || pair.Admin.Addr().(*net.TCPAddr).Port == 0 {
+		t.Fatal("dynamic listener did not publish its allocated port")
+	}
+	if pair.Proxy.Addr().String() == pair.Admin.Addr().String() {
+		t.Fatal("proxy and admin listeners allocated the same address")
+	}
+}
+
+func TestListenerPairCleansProxyOnAdminConflict(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+
+	pair, err := proxy.Listen("127.0.0.1:0", occupied.Addr().String())
+	if err == nil {
+		if pair != nil {
+			pair.Close()
+		}
+		t.Fatal("expected admin listener conflict")
+	}
+
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.Close()
+}

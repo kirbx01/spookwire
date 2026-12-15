@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"time"
@@ -104,21 +103,15 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return err
 	}
 
-	proxyLn, err := net.Listen("tcp", cfg.Listen)
+	pair, err := proxy.Listen(cfg.Listen, cfg.Admin)
 	if err != nil {
 		closeCtx, closeCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer closeCancel()
 		_ = pipeline.Close(closeCtx)
-		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+		return fmt.Errorf("listen on %s or %s: %w", cfg.Listen, cfg.Admin, err)
 	}
-	adminLn, err := net.Listen("tcp", cfg.Admin)
-	if err != nil {
-		proxyLn.Close()
-		closeCtx, closeCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer closeCancel()
-		_ = pipeline.Close(closeCtx)
-		return fmt.Errorf("listen on %s: %w", cfg.Admin, err)
-	}
+	proxyLn, adminLn := pair.Proxy, pair.Admin
+	defer pair.Close()
 
 	started := time.Now()
 	proxySrv := &http.Server{

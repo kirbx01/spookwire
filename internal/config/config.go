@@ -392,8 +392,8 @@ func validateTCPAddress(name, raw string) error {
 		return fmt.Errorf("invalid %s address %q: %w", name, raw, err)
 	}
 	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("invalid %s address %q: port must be between 1 and 65535", name, raw)
+	if err != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("invalid %s address %q: port must be between 0 and 65535", name, raw)
 	}
 	return nil
 }
