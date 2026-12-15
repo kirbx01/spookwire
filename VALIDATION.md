@@ -56,3 +56,5 @@ The Docker image built successfully. CLI help and version smoke checks passed ag
 ## Day 4 verification summary
 
 The implementation now verifies configurable listener addresses and port `0`, bounded capture truncation, secret placeholders with runtime environment resolution, structural JSON comparison, incremental HTTP streaming, and explicit rejection of WebSocket upgrades. WebSocket frame forwarding is not implemented or claimed.
+
+`go vet ./...`, `go build ./...`, `go run ./cmd/spookwire --help`, `go run ./cmd/spookwire version`, and `docker build -t spookwire:day4-check .` passed.
