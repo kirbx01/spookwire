@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type Options struct {
 	Compare      compare.Options
 	Redactor     *redaction.Redactor
 	MaxBodyBytes int64
+	SecretLookup func(string) (string, bool)
 }
 
 type Replayer struct {
@@ -91,6 +93,9 @@ func New(opts Options) (*Replayer, error) {
 	}
 	if opts.Redactor == nil {
 		opts.Redactor = redaction.Default()
+	}
+	if opts.SecretLookup == nil {
+		opts.SecretLookup = os.LookupEnv
 	}
 	transport := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
@@ -135,9 +140,6 @@ func (r *Replayer) skipHeader(name string, values []string) bool {
 	if _, ok := strippedHeaders[strings.ToLower(name)]; ok {
 		return true
 	}
-	if r.opts.Redactor.IsSensitiveHeader(name) {
-		return true
-	}
 	for _, v := range values {
 		if strings.Contains(v, redaction.Mask) {
 			return true
@@ -153,11 +155,19 @@ func (r *Replayer) buildRequest(ctx context.Context, c storage.Capture) (*http.R
 	}
 	target := r.base.String() + path
 	if c.Query != "" {
-		target += "?" + c.Query
+		resolvedQuery, err := redaction.ResolvePlaceholders([]byte(c.Query), r.opts.SecretLookup)
+		if err != nil {
+			return nil, fmt.Errorf("resolve replay query: %w", err)
+		}
+		target += "?" + string(resolvedQuery)
 	}
 	var body io.Reader
 	if len(c.RequestBody) > 0 {
-		body = bytes.NewReader(c.RequestBody)
+		resolvedBody, err := redaction.ResolvePlaceholders(c.RequestBody, r.opts.SecretLookup)
+		if err != nil {
+			return nil, fmt.Errorf("resolve replay body: %w", err)
+		}
+		body = bytes.NewReader(resolvedBody)
 	}
 	req, err := http.NewRequestWithContext(ctx, c.Method, target, body)
 	if err != nil {
@@ -168,7 +178,11 @@ func (r *Replayer) buildRequest(ctx context.Context, c storage.Capture) (*http.R
 			continue
 		}
 		for _, v := range values {
-			req.Header.Add(name, v)
+			resolved, err := redaction.ResolvePlaceholders([]byte(v), r.opts.SecretLookup)
+			if err != nil {
+				return nil, fmt.Errorf("resolve replay header %s: %w", name, err)
+			}
+			req.Header.Add(name, string(resolved))
 		}
 	}
 	for name, values := range r.opts.Headers {

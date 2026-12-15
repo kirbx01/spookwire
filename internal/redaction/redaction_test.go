@@ -214,3 +214,46 @@ func TestPlaceholderQueryAndHeaders(t *testing.T) {
 		t.Fatalf("header placeholder = %q", got)
 	}
 }
+
+func TestResolvePlaceholders(t *testing.T) {
+	lookup := func(name string) (string, bool) {
+		values := map[string]string{"API_TOKEN": "runtime-value", "SECOND": "second-value"}
+		v, ok := values[name]
+		return v, ok
+	}
+	got, err := redaction.ResolvePlaceholders([]byte(`{"token":"{{secret:API_TOKEN}}","other":"{{secret:SECOND}}"}`), lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(got)
+	for _, secret := range []string{"runtime-value", "second-value"} {
+		if !strings.Contains(text, secret) {
+			t.Fatalf("resolved text missing secret value: %s", text)
+		}
+	}
+	if strings.Contains(text, "{{secret:") {
+		t.Fatalf("resolved text retained placeholder: %s", text)
+	}
+}
+
+func TestResolvePlaceholdersFailsSafely(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		input  string
+		lookup func(string) (string, bool)
+		want   string
+	}{
+		{name: "missing", input: "{{secret:MISSING}}", lookup: func(string) (string, bool) { return "", false }, want: "missing runtime secret"},
+		{name: "empty", input: "{{secret:EMPTY}}", lookup: func(string) (string, bool) { return "", true }, want: "missing runtime secret"},
+		{name: "malformed closing", input: "{{secret:API_TOKEN", lookup: func(string) (string, bool) { return "x", true }, want: "malformed secret placeholder"},
+		{name: "malformed name", input: "{{secret:bad-name}}", lookup: func(string) (string, bool) { return "x", true }, want: "malformed secret placeholder"},
+	} {
+		got, err := redaction.ResolvePlaceholders([]byte(tc.input), tc.lookup)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+		if got != nil {
+			t.Fatalf("%s: resolved output returned on error", tc.name)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -292,4 +293,42 @@ func (r *Redactor) placeholderValue(v any) bool {
 		}
 	}
 	return changed
+}
+
+func ResolvePlaceholders(input []byte, lookup func(string) (string, bool)) ([]byte, error) {
+	if lookup == nil {
+		lookup = func(string) (string, bool) { return "", false }
+	}
+	text := string(input)
+	var out strings.Builder
+	for pos := 0; pos < len(text); {
+		startRel := strings.Index(text[pos:], PlaceholderPrefix)
+		if startRel < 0 {
+			out.WriteString(text[pos:])
+			break
+		}
+		start := pos + startRel
+		out.WriteString(text[pos:start])
+		endRel := strings.Index(text[start+len(PlaceholderPrefix):], "}}")
+		if endRel < 0 {
+			return nil, errors.New("malformed secret placeholder: missing closing braces")
+		}
+		end := start + len(PlaceholderPrefix) + endRel
+		name := strings.TrimSpace(text[start+len(PlaceholderPrefix) : end])
+		if name == "" {
+			return nil, errors.New("malformed secret placeholder: empty name")
+		}
+		for _, c := range name {
+			if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+				return nil, errors.New("malformed secret placeholder: invalid name")
+			}
+		}
+		value, ok := lookup(name)
+		if !ok || value == "" {
+			return nil, fmt.Errorf("missing runtime secret %q", name)
+		}
+		out.WriteString(value)
+		pos = end + 2
+	}
+	return []byte(out.String()), nil
 }

@@ -3,6 +3,7 @@ package replay_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -486,5 +487,54 @@ func TestReplayOutcomeMatrixBuildsReport(t *testing.T) {
 	rep := report.Build(report.Meta{Kind: "replay", Target: server.URL}, outcome.Results, outcome.Skipped)
 	if rep.Summary.Total != len(captures) || !rep.HasRegressions() {
 		t.Fatalf("unexpected outcome report: %+v", rep.Summary)
+	}
+}
+
+func TestReplayResolvesRuntimePlaceholders(t *testing.T) {
+	secretSeen := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		secretSeen <- r.Header.Get("Authorization") + "|" + r.URL.RawQuery + "|" + string(body)
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{}`)
+	}))
+	defer srv.Close()
+	r, err := replay.New(replay.Options{Target: srv.URL, MaxBodyBytes: 1024, SecretLookup: func(name string) (string, bool) {
+		if name == "API_TOKEN" {
+			return "runtime-token", true
+		}
+		if name == "PASSWORD" {
+			return "runtime-password", true
+		}
+		return "", false
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	capture := storage.Capture{ID: 1, Method: http.MethodPost, Path: "/submit", Query: "token={{secret:API_TOKEN}}", RequestHeaders: http.Header{"Authorization": []string{redaction.Placeholder("Authorization")}}, RequestBody: []byte(`{"password":"{{secret:PASSWORD}}"}`)}
+	res := r.Do(context.Background(), capture)
+	if res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	seen := <-secretSeen
+	if !strings.Contains(seen, "runtime-token") || !strings.Contains(seen, "runtime-password") {
+		t.Fatalf("runtime secrets were not substituted: %q", seen)
+	}
+}
+
+func TestReplayMissingPlaceholderFailsWithoutSecretLeak(t *testing.T) {
+	r, err := replay.New(replay.Options{Target: "http://127.0.0.1:1", SecretLookup: func(string) (string, bool) { return "", false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	capture := storage.Capture{ID: 2, Method: http.MethodPost, Path: "/submit", RequestBody: []byte(`{"password":"{{secret:MISSING_TOKEN}}"}`)}
+	res := r.Do(context.Background(), capture)
+	if res.Error == "" || !strings.Contains(res.Error, "missing runtime secret") {
+		t.Fatalf("unexpected error: %q", res.Error)
+	}
+	if strings.Contains(res.Error, "runtime") && strings.Contains(res.Error, "secret") && strings.Contains(res.Error, "MISSING_TOKEN") == false {
+		t.Fatal("unexpected secret-like error")
 	}
 }
