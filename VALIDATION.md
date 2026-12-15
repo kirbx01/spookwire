@@ -25,6 +25,8 @@ go test -race ./internal/proxy -run '^TestBlockedShadowDoesNotDelayLiveResponse$
 go test ./internal/replay -count=1
 ```
 
+The full `go test -race ./...` suite passed across all packages on Linux.
+
 ## Not Completed
 
 `sh scripts/demo.sh` could not complete because its fixed listeners on `127.0.0.1:8080` and `127.0.0.1:9090` were already occupied. Those existing listeners were not stopped or modified. The demo's curl request consequently received HTTP 504. The script does not currently support alternate ports.
