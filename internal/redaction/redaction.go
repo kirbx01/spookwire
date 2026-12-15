@@ -13,6 +13,17 @@ import (
 
 const Mask = "[REDACTED]"
 
+const PlaceholderPrefix = "{{secret:"
+
+func Placeholder(name string) string {
+	name = strings.ToUpper(strings.TrimSpace(name))
+	name = strings.NewReplacer("-", "_", " ", "_", ".", "_").Replace(name)
+	if name == "" {
+		name = "VALUE"
+	}
+	return PlaceholderPrefix + name + "}}"
+}
+
 var (
 	DefaultHeaders = []string{"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "X-Auth-Token"}
 	DefaultFields  = []string{"password", "passwd", "secret", "token", "access_token", "refresh_token", "id_token", "api_key", "apikey", "client_secret", "authorization"}
@@ -187,4 +198,98 @@ func encode(v any) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+func (r *Redactor) PlaceholderHeaders(h http.Header) http.Header {
+	out := make(http.Header, len(h))
+	for name, values := range h {
+		copied := make([]string, len(values))
+		if r.IsSensitiveHeader(name) {
+			for i := range copied {
+				copied[i] = Placeholder(name)
+			}
+		} else {
+			copy(copied, values)
+		}
+		out[name] = copied
+	}
+	return out
+}
+
+func (r *Redactor) PlaceholderQuery(raw string) string {
+	if raw == "" || len(r.query) == 0 {
+		return raw
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return Placeholder("QUERY")
+	}
+	for key, vs := range values {
+		if _, ok := r.query[strings.ToLower(key)]; ok {
+			for i := range vs {
+				vs[i] = Placeholder(key)
+			}
+		}
+	}
+	return values.Encode()
+}
+
+func (r *Redactor) PlaceholderBody(contentType string, body []byte) []byte {
+	if len(body) == 0 || len(r.fields) == 0 {
+		return body
+	}
+	mt := mediaType(contentType)
+	if isJSONType(mt) || looksJSON(body) {
+		value, err := decode(body)
+		if err != nil {
+			return []byte(Mask)
+		}
+		if !r.placeholderValue(value) {
+			return body
+		}
+		out, err := encode(value)
+		if err != nil {
+			return []byte(Mask)
+		}
+		return out
+	}
+	if mt == "application/x-www-form-urlencoded" {
+		values, err := url.ParseQuery(string(body))
+		if err != nil {
+			return []byte(Mask)
+		}
+		for key, vs := range values {
+			if _, ok := r.fields[strings.ToLower(key)]; ok {
+				for i := range vs {
+					vs[i] = Placeholder(key)
+				}
+			}
+		}
+		return []byte(values.Encode())
+	}
+	return body
+}
+
+func (r *Redactor) placeholderValue(v any) bool {
+	changed := false
+	switch t := v.(type) {
+	case map[string]any:
+		for key, child := range t {
+			if _, ok := r.fields[strings.ToLower(key)]; ok {
+				t[key] = Placeholder(key)
+				changed = true
+				continue
+			}
+			if r.placeholderValue(child) {
+				changed = true
+			}
+		}
+	case []any:
+		for _, child := range t {
+			if r.placeholderValue(child) {
+				changed = true
+			}
+		}
+	}
+	return changed
 }

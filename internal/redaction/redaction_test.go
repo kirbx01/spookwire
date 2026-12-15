@@ -185,3 +185,32 @@ func TestBodyWithoutSensitiveFieldsIsReturnedByteForByte(t *testing.T) {
 		t.Fatalf("body was rewritten: %q", out)
 	}
 }
+
+func TestPlaceholderBodyDoesNotRetainSecrets(t *testing.T) {
+	r := redaction.New(nil, []string{"password", "token"}, nil)
+	body := []byte(`{"password":"secret-one","nested":{"token":"secret-two"},"keep":"ok"}`)
+	out := r.PlaceholderBody("application/json", body)
+	text := string(out)
+	for _, secret := range []string{"secret-one", "secret-two"} {
+		if strings.Contains(text, secret) {
+			t.Fatalf("placeholder body retained %q: %s", secret, text)
+		}
+	}
+	if !strings.Contains(text, redaction.Placeholder("password")) || !strings.Contains(text, redaction.Placeholder("token")) {
+		t.Fatalf("placeholder body missing placeholders: %s", text)
+	}
+}
+
+func TestPlaceholderQueryAndHeaders(t *testing.T) {
+	r := redaction.New([]string{"Authorization"}, nil, []string{"token"})
+	query := r.PlaceholderQuery("token=abc&page=1")
+	if strings.Contains(query, "abc") || !strings.Contains(query, "TOKEN") {
+		t.Fatalf("query placeholder = %q", query)
+	}
+	h := make(http.Header)
+	h.Set("Authorization", "Bearer secret")
+	out := r.PlaceholderHeaders(h)
+	if got := out.Get("Authorization"); got != redaction.Placeholder("Authorization") {
+		t.Fatalf("header placeholder = %q", got)
+	}
+}

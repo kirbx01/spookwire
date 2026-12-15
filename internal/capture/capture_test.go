@@ -93,8 +93,8 @@ func TestPipelinePersistsRedactedCapture(t *testing.T) {
 	if !strings.Contains(string(c.RequestBody), `"user":"ada"`) || !strings.Contains(c.Query, "page=1") {
 		t.Fatalf("non-sensitive data lost: %+v", c)
 	}
-	if c.RequestHeaders.Get("Authorization") != redaction.Mask {
-		t.Fatalf("Authorization not masked: %v", c.RequestHeaders)
+	if c.RequestHeaders.Get("Authorization") != redaction.Placeholder("Authorization") {
+		t.Fatalf("Authorization not placeholderized: %v", c.RequestHeaders)
 	}
 	if s := p.Stats(); s.Stored != 1 || s.Enqueued != 1 || s.Dropped != 0 {
 		t.Fatalf("unexpected stats: %+v", s)

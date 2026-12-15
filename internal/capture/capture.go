@@ -227,9 +227,9 @@ func (p *Pipeline) build(ev Event) storage.Capture {
 		Method:            ev.Method,
 		Host:              ev.Host,
 		Path:              ev.Path,
-		Query:             r.Query(ev.RawQuery),
-		RequestHeaders:    r.Headers(ev.RequestHeader),
-		RequestBody:       p.sanitizeBody(ev.RequestHeader, ev.RequestBody),
+		Query:             r.PlaceholderQuery(ev.RawQuery),
+		RequestHeaders:    r.PlaceholderHeaders(ev.RequestHeader),
+		RequestBody:       p.sanitizeRequestBody(ev.RequestHeader, ev.RequestBody),
 		RequestTruncated:  ev.RequestTruncated,
 		Status:            ev.Status,
 		ResponseHeaders:   r.Headers(ev.ResponseHeader),
@@ -238,6 +238,17 @@ func (p *Pipeline) build(ev Event) storage.Capture {
 		Latency:           ev.Latency,
 		Error:             ev.Err,
 	}
+}
+
+func (p *Pipeline) sanitizeRequestBody(h http.Header, body []byte) []byte {
+	if len(body) == 0 {
+		return nil
+	}
+	encoding := strings.ToLower(strings.TrimSpace(h.Get("Content-Encoding")))
+	if encoding != "" && encoding != "identity" {
+		return []byte(EncodedPlaceholder)
+	}
+	return p.opts.Redactor.PlaceholderBody(h.Get("Content-Type"), body)
 }
 
 func (p *Pipeline) sanitizeBody(h http.Header, body []byte) []byte {
