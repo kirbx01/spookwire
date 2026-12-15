@@ -38,6 +38,8 @@ flowchart TD
     H --> I["Regression Engine"]
     I --> J["SQLite Reports"]
     I --> K["Metrics API"]
+    B --> Streaming["Streaming HTTP: bounded capture"]
+    B --> Upgrade["WebSocket Upgrade: 501 Unsupported"]
 ```
 
 How each box maps to code:
@@ -334,6 +336,11 @@ flowchart LR
     Storage --> CLI["CLI Report Commands"]
 ```
 
-## License
+## Day 4 capabilities and limitations
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE).
+- Proxy and admin listener addresses are configurable with `--listen`/`SPOOKWIRE_LISTEN` and `--admin`/`SPOOKWIRE_ADMIN`. Use port `0` for OS-assigned ports; the process prints the actual bound addresses.
+- Captured sensitive request fields use `{{secret:NAME}}` placeholders. Runtime replay resolves placeholders only from an explicitly supplied lookup; the default lookup is the process environment.
+- Missing or empty secrets fail replay safely. Secret values are never persisted in SQLite, printed in reports, or included in replay error messages.
+- JSON comparison walks decoded structures, so object key order and number notation do not create semantic differences. Invalid JSON is reported as a comparison error without body previews.
+- HTTP streaming responses are forwarded incrementally and live client response capture is bounded by `--max-capture-bytes`. Truncated captures are marked and are skipped during replay.
+- WebSocket upgrades are explicitly unsupported and return HTTP 501. Spookwire does not claim bidirectional frame forwarding or WebSocket replay support.
