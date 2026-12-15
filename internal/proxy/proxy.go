@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,6 +117,10 @@ func (h *Handler) handleError(w http.ResponseWriter, r *http.Request, err error)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.Header.Get("Sec-WebSocket-Key") != "" {
+		http.Error(w, "WebSocket upgrades are not supported", http.StatusNotImplemented)
+		return
+	}
 	start := time.Now()
 	id := requestID(r)
 	r.Header.Set(RequestIDHeader, id)

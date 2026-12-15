@@ -657,3 +657,68 @@ func TestListenerPairCleansProxyOnAdminConflict(t *testing.T) {
 	}
 	probe.Close()
 }
+
+func TestStreamingResponseIsForwardedIncrementally(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "first")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		close(started)
+		<-release
+		fmt.Fprint(w, "-second")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}))
+	defer upstream.Close()
+	px := newProxyServer(t, upstream.URL, &recordingSink{}, nil)
+	defer px.Close()
+
+	resp, err := http.Get(px.URL + "/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 5)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("stream did not start")
+	}
+	n, err := io.ReadFull(resp.Body, buf)
+	if err != nil || n != 5 || string(buf) != "first" {
+		t.Fatalf("first increment = %q, %v", buf, err)
+	}
+	close(release)
+	rest, err := io.ReadAll(resp.Body)
+	if err != nil || string(rest) != "-second" {
+		t.Fatalf("remaining stream = %q, %v", rest, err)
+	}
+}
+
+func TestWebSocketUpgradeIsExplicitlyUnsupported(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("WebSocket upgrade reached upstream")
+	}))
+	defer upstream.Close()
+	px := newProxyServer(t, upstream.URL, &recordingSink{}, nil)
+	defer px.Close()
+	req, _ := http.NewRequest(http.MethodGet, px.URL+"/ws", nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	req.Header.Set("Sec-WebSocket-Version", "13")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusNotImplemented || !strings.Contains(string(body), "not supported") {
+		t.Fatalf("upgrade response = %d %q", resp.StatusCode, body)
+	}
+}
