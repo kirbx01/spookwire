@@ -344,3 +344,7 @@ flowchart LR
 - JSON comparison walks decoded structures, so object key order and number notation do not create semantic differences. Invalid JSON is reported as a comparison error without body previews.
 - HTTP streaming responses are forwarded incrementally and live client response capture is bounded by `--max-capture-bytes`. Truncated captures are marked and are skipped during replay.
 - WebSocket upgrades are explicitly unsupported and return HTTP 501. Spookwire does not claim bidirectional frame forwarding or WebSocket replay support.
+
+## Final status
+
+Day 4 implementation and verification are complete. Ordinary HTTP proxying, bounded capture, safe runtime secret replay, structural JSON comparison, streaming HTTP, and explicit unsupported WebSocket upgrades are covered by tests. The repository has no claimed bidirectional WebSocket support.
