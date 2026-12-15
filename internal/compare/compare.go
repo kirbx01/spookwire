@@ -22,6 +22,7 @@ const (
 	KindBody       Kind = "body"
 	KindFormatting Kind = "formatting"
 	KindLatency    Kind = "latency"
+	KindError      Kind = "error"
 )
 
 type Change string
@@ -146,13 +147,14 @@ func compareBodies(base, cand Response, m matcher) []Difference {
 	av, aerr := decodeJSON(base.Body)
 	bv, berr := decodeJSON(cand.Body)
 	if aerr != nil || berr != nil {
-		return []Difference{{
-			Kind:      KindBody,
-			Change:    Changed,
-			Baseline:  preview(base.Body),
-			Candidate: preview(cand.Body),
-			Semantic:  true,
-		}}
+		aj := bytes.TrimSpace(base.Body)
+		bj := bytes.TrimSpace(cand.Body)
+		looksA := len(aj) > 0 && (aj[0] == '{' || aj[0] == '[')
+		looksB := len(bj) > 0 && (bj[0] == '{' || bj[0] == '[')
+		if looksA || looksB {
+			return []Difference{{Kind: KindError, Change: Changed, Note: "body mismatch: one or both responses are not valid JSON", Semantic: true}}
+		}
+		return []Difference{{Kind: KindBody, Change: Changed, Baseline: preview(base.Body), Candidate: preview(cand.Body), Semantic: true}}
 	}
 	var out []Difference
 	walk("", "", av, bv, m, &out)
@@ -162,11 +164,7 @@ func compareBodies(base, cand Response, m matcher) []Difference {
 	var unfiltered []Difference
 	walk("", "", av, bv, matcher{}, &unfiltered)
 	if len(unfiltered) == 0 {
-		return []Difference{{
-			Kind:   KindFormatting,
-			Change: Changed,
-			Note:   "bodies differ only in key order, whitespace or number notation",
-		}}
+		return nil
 	}
 	return nil
 }

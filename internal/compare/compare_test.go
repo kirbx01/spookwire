@@ -2,6 +2,7 @@ package compare_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,15 +33,12 @@ func TestIdenticalResponsesHaveNoDifferences(t *testing.T) {
 	}
 }
 
-func TestKeyOrderAndWhitespaceAreFormattingOnly(t *testing.T) {
+func TestKeyOrderAndWhitespaceAreEquivalent(t *testing.T) {
 	a := jsonResp(200, `{"a":1,"b":[1,2],"c":{"x":true,"y":null}}`)
 	b := jsonResp(200, "{\n  \"c\": {\"y\": null, \"x\": true},\n  \"b\": [1, 2],\n  \"a\": 1.0\n}")
 	d := compare.Compare(a, b, compare.Options{})
-	if d.Semantic() {
-		t.Fatalf("expected no semantic difference: %+v", d.Differences)
-	}
-	if !d.FormattingOnly() {
-		t.Fatalf("expected formatting-only difference: %+v", d.Differences)
+	if !d.Empty() {
+		t.Fatalf("structurally equivalent JSON should not differ: %+v", d.Differences)
 	}
 }
 
@@ -207,5 +205,44 @@ func TestLatencyRegression(t *testing.T) {
 
 	if d := compare.Compare(base, slow, compare.Options{}); d.LatencyRegression() {
 		t.Fatal("latency comparison must be disabled when ratio is zero")
+	}
+}
+
+func TestJSONStructuralDifferences(t *testing.T) {
+	cases := []struct {
+		name      string
+		a, b      string
+		wantEmpty bool
+	}{
+		{name: "key order", a: `{"a":1,"b":{"x":true}}`, b: `{"b":{"x":true},"a":1}`, wantEmpty: true},
+		{name: "nested array null", a: `{"a":[1,null,false,"x"]}`, b: `{"a":[1,null,false,"x"]}`, wantEmpty: true},
+		{name: "empty structures", a: `{"a":{},"b":[]}`, b: `{"b":[],"a":{}}`, wantEmpty: true},
+		{name: "number notation", a: `{"n":1}`, b: `{"n":1.0}`, wantEmpty: true},
+		{name: "array difference", a: `{"a":[1,2]}`, b: `{"a":[1,3]}`, wantEmpty: false},
+	}
+	for _, tc := range cases {
+		d := compare.Compare(jsonResp(200, tc.a), jsonResp(200, tc.b), compare.Options{})
+		if tc.wantEmpty != d.Empty() {
+			t.Fatalf("%s: differences=%+v", tc.name, d.Differences)
+		}
+	}
+}
+
+func TestInvalidJSONComparisonDoesNotLeakBody(t *testing.T) {
+	secret := "super-secret-value"
+	d := compare.Compare(jsonResp(200, `{"token":"`+secret+`"`), jsonResp(200, `not json`), compare.Options{})
+	for _, diff := range d.Differences {
+		if diff.Baseline != "" || diff.Candidate != "" || strings.Contains(diff.Note, secret) {
+			t.Fatalf("invalid JSON diff leaked body or used unsafe preview: %+v", diff)
+		}
+	}
+	found := false
+	for _, diff := range d.Differences {
+		if diff.Kind == compare.KindError {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected comparison error: %+v", d.Differences)
 	}
 }
